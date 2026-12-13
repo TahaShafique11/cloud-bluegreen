@@ -69,6 +69,12 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Trivy gate:** fixable CRITICAL/HIGH fail the build before anything reaches ECR (`ignore-unfixed` so we're not blocked by CVEs that have no fix yet). It found CVE-2025-47273 in the setuptools copy that pip vendors; we removed pip and setuptools from the runtime image (the container needs no package manager), which also shrinks the attack surface.
 - **One deploy at a time:** `concurrency: deploy-main` with `cancel-in-progress: false`, so a new push queues instead of killing a canary halfway. ARM runners build natively for the ARM64 Fargate tasks (no QEMU emulation).
 
+### Phase 7 (demo rehearsal)
+- **Why the rollback demo works:** the broken release is healthy (`/health` 200) but `GET /api/orders` returns 500. ECS, the ALB health check and our health-only smoke test all pass it; only the canary's real requests catch it. That shows why "healthy" is not "working", and why a canary with real traffic is worth having. In the rehearsal, 4 of 50 probes failed at 10% and traffic went back to the old copy within about a minute; the load test saw 2 errors in 381 requests.
+- **Blast radius:** at 10% for about 70 s, roughly 1 in 10 users saw the bug briefly. Rolling back is only an ALB weight change (no redeploy), so it takes about a second. The bad copy keeps running with no traffic, which is useful for debugging.
+- **Pushing straight to main for the demo:** the owner can bypass branch protection (admins not enforced). Through a PR, the orders unit test `test_create_and_list_order` fails with the flag set, so the PR would be blocked. The demo deliberately shows the last line of defense when a bug gets past the earlier gates.
+- **Drift detection limit (Lab 10):** our SG rules are separate `aws_vpc_security_group_*_rule` resources, so `terraform plan` notices a managed rule being changed or deleted, but not a brand-new rule added by hand. Inline `ingress` blocks (which own the whole rule set) or AWS Config would catch those. We kept separate resources because inline and separate rules can't be mixed, and separate rules give clearer per-rule plans and Checkov findings.
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 

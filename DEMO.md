@@ -144,5 +144,25 @@ aws ec2 describe-network-interfaces --filters Name=group-name,Values=cc-taha-ser
 
 ---
 
-## Rehearsal results (Phase 7)
-_Filled in after the rehearsal._
+## Rehearsal results (Phase 7, 2026-12-13, times PKT)
+
+Start: green live (`c2eaaf1`), blue standby. `loadtest.sh` ran the whole time: **381 requests, 379 OK, 2 errors.**
+
+**Demo 2, rollback** ([run 49119342108](https://github.com/TahaShafique11/cloud-bluegreen/actions/runs/49119342108), commit `80076c6`, job red as intended)
+| Time | Pipeline log | Load test |
+|---|---|---|
+| 19:07 | `LIVE=green, IDLE=blue`, broken version registered as `cc-taha-orders-blue:2` | all 200, green |
+| 19:10 | `Smoke test passed on blue` (health OK, so the bug got through) | all 200, green |
+| 19:10 | `Traffic now: blue 10% / green 90%` | 2 health lines from `blue 80076c6` |
+| 19:11 | `Probes: 50 x GET /api/orders -> 4 non-2xx` -> **`ROLLBACK`** -> `blue 0% / green 100%` | **2 x 500** (19:11:33, 19:11:52), then all 200 |
+
+**Demo 3, good deploy** ([run 49119941464](https://github.com/TahaShafique11/cloud-bluegreen/actions/runs/49119941464), commit `6e2de0d`, green)
+| Time | Pipeline log | Health answers that minute |
+|---|---|---|
+| 19:16 | `Smoke test passed on blue`, version `6e2de0d` | 28 green |
+| 19:16 | 10%: probes 0 non-2xx, CloudWatch 0, `Step 10% OK` | 3 blue / 24 green |
+| 19:17 | 50%: probes 0 non-2xx, CloudWatch 0, `Step 50% OK` | 19 blue / 8 green |
+| 19:18 | 100%: probes 0 non-2xx, CloudWatch 0, `Step 100% OK` | 24 blue / 3 green |
+| 19:20 | **`blue is now LIVE (version 6e2de0d). green is standby.`** | 16 blue |
+
+Timing: each push took about 7 to 8 min (build + Trivy + push about 3 min, deploy to the idle copy about 3 min, canary 1 to 4 min). After this rehearsal, **blue is live**, so the next orders deploy goes to green.

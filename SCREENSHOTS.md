@@ -47,3 +47,9 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [ ] ECS -> cc-taha-orders-green -> deployments: revision 3 COMPLETED; blue still on revision 1 (standby)
 - [ ] Browser: the shop page subtitle "Deployed by the GitHub Actions pipeline (version c2eaaf1)"
 - [ ] Optional: the failed first run 49114244764 (shows that a failed check stops the deploy before traffic moves)
+
+## Phase 7 (demo rehearsal)
+- [ ] Actions: demo 2 run 49119342108 (red), `deploy (orders)` log showing `Traffic now: blue 10%`, `Probes ... 4 non-2xx`, `ROLLBACK`
+- [ ] Actions: demo 3 run 49119941464 (green), log showing 10% -> 50% -> 100% and `blue is now LIVE (version 6e2de0d)`
+- [ ] Terminal: `loadtest.sh` output during a demo (red `!! 500` lines, then the color/version switch) and the Ctrl+C summary. Capture it live during the real demo.
+- [ ] Actions tab overview: the list of runs (green PR runs, red demo 2, green demo 3)
