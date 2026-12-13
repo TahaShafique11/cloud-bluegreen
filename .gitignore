@@ -1,0 +1,53 @@
+# ---- Secrets / credentials (never commit) ----
+*.pem
+*.key
+*.p12
+.env
+.env.*
+!.env.example
+credentials
+credentials.*
+.aws/
+
+# ---- Terraform ----
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+infra/backend.hcl
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraform.tfstate.lock.info
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.coverage
+htmlcov/
+
+# ---- Build artifacts ----
+lambda/**/*.zip
+infra/*.zip
+dist/
+build/
+
+# ---- OS / editors ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ---- Claude Code local settings ----
+.claude/settings.local.json
