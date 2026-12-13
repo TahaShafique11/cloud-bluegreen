@@ -1,11 +1,11 @@
 # Progress
-Current phase: 0 - Setup and checks
+Current phase: 1 - The app, locally (no cloud)
 Status: done (waiting for "continue")
 Cloud resources currently running: no
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
-- [ ] Phase 1 - The app, locally (no cloud)
+- [x] Phase 1 - The app, locally (2026-12-13) - 3 Flask services, 22 pytest tests pass (users 8, orders 10, frontend 4); docker compose (nginx 'ALB' on :8080, orders blue+green) healthy; curl through :8080 reaches all 3, X-Target header routing works; containers run as non-root appuser
 - [ ] Phase 2 - Terraform infrastructure (code only)
 - [ ] Phase 3 - First deploy, by hand
 - [ ] Phase 4 - GitHub repo + OIDC wiring
@@ -21,6 +21,7 @@ AWS account=661771927840 (personal account, IAM user u2023716-admin) -> full IAM
 git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 
 ## Open issues / things I must do by hand
-- Start Docker Desktop before Phase 1 (daemon was not running).
-- checkov not installed yet (first Homebrew install failed); needed by Phase 2.
+- checkov not installed yet (Homebrew install failed once, second attempt stopped on purpose because of slow internet); install at start of Phase 2.
+- Local stack may still be running: stop it with `docker compose down` when done looking at http://localhost:8080.
+- Local tests use the project venv: `.venv/bin/python -m pytest` inside each services/<name>/ folder.
 - Phase 4: run `gh auth login` to connect GitHub.

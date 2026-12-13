@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cloud-bluegreen shop</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.4rem; }
+    section { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    h2 { font-size: 1.05rem; margin-top: 0; }
+    input, select, button { font: inherit; padding: .35rem .5rem; margin: .2rem 0; }
+    button { cursor: pointer; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; border-bottom: 1px solid #eee; padding: .3rem; }
+    .msg { margin-top: .5rem; font-size: .9rem; }
+    .err { color: #b00020; }
+    #who { font-size: 1.1rem; font-weight: 600; padding: .5rem .8rem; border-radius: 6px; background: #f2f2f2; display: inline-block; }
+    #who.blue { background: #dbe8ff; color: #0b3d91; }
+    #who.green { background: #dcf5df; color: #1b5e20; }
+    footer { font-size: .8rem; color: #777; }
+  </style>
+</head>
+<body>
+  <h1>cloud-bluegreen shop</h1>
+
+  <section>
+    <h2>Which orders copy answered?</h2>
+    <span id="who">checking…</span>
+    <button id="who-refresh">Refresh</button>
+  </section>
+
+  <section>
+    <h2>1. Create a user</h2>
+    <form id="user-form">
+      <input id="user-name" placeholder="Name" required>
+      <input id="user-email" type="email" placeholder="Email" required>
+      <button type="submit">Create user</button>
+    </form>
+    <div id="user-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>2. Place an order</h2>
+    <form id="order-form">
+      <select id="order-user" required><option value="">Select a user</option></select>
+      <input id="order-item" placeholder="Item" required>
+      <input id="order-qty" type="number" min="1" value="1" required>
+      <button type="submit">Place order</button>
+    </form>
+    <div id="order-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>3. Orders</h2>
+    <button id="orders-refresh">Refresh list</button>
+    <table>
+      <thead><tr><th>ID</th><th>User</th><th>Item</th><th>Qty</th><th>Served by</th></tr></thead>
+      <tbody id="orders-body"></tbody>
+    </table>
+    <div id="orders-msg" class="msg"></div>
+  </section>
+
+  <footer>frontend version: {{ version }}</footer>
+
+  <script>
+    // Same-origin relative URLs: the ALB (or local nginx) routes /api/* to the right service, so no CORS.
+    const $ = (id) => document.getElementById(id);
+
+    function show(el, text, isError) {
+      el.textContent = text;
+      el.className = "msg" + (isError ? " err" : "");
+    }
+
+    async function api(method, path, body) {
+      const resp = await fetch(path, {
+        method,
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      let data = null;
+      try { data = await resp.json(); } catch (e) { /* non-JSON response */ }
+      if (!resp.ok) {
+        const details = data && data.details ? ": " + data.details.join(", ") : "";
+        throw new Error(((data && data.error) || ("HTTP " + resp.status)) + details);
+      }
+      return data;
+    }
+
+    async function refreshWho() {
+      const who = $("who");
+      try {
+        const h = await api("GET", "/api/orders/health");
+        who.textContent = `orders ${h.color} — version ${h.version}`;
+        who.className = h.color;
+      } catch (e) {
+        who.textContent = "orders unreachable: " + e.message;
+        who.className = "";
+      }
+    }
+
+    async function refreshUsers() {
+      const sel = $("order-user");
+      const current = sel.value;
+      const users = await api("GET", "/api/users");
+      sel.replaceChildren(new Option("Select a user", ""));
+      for (const u of users) sel.add(new Option(`${u.name} (${u.id})`, u.id));
+      sel.value = current;
+    }
+
+    async function refreshOrders() {
+      const body = $("orders-body");
+      try {
+        const orders = await api("GET", "/api/orders");
+        body.replaceChildren();
+        for (const o of orders) {
+          const tr = document.createElement("tr");
+          for (const v of [o.id, o.user_id, o.item, o.quantity, `${o.served_by.color} / ${o.served_by.version}`]) {
+            const td = document.createElement("td");
+            td.textContent = v;  // textContent, never innerHTML: no XSS from user input
+            tr.appendChild(td);
+          }
+          body.appendChild(tr);
+        }
+        show($("orders-msg"), orders.length ? "" : "No orders yet.");
+      } catch (e) {
+        show($("orders-msg"), "Could not load orders: " + e.message, true);
+      }
+    }
+
+    $("user-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const u = await api("POST", "/api/users", { name: $("user-name").value, email: $("user-email").value });
+        show($("user-msg"), `Created user ${u.name} (${u.id})`);
+        ev.target.reset();
+        await refreshUsers();
+        $("order-user").value = u.id;
+      } catch (e) {
+        show($("user-msg"), e.message, true);
+      }
+    });
+
+    $("order-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const o = await api("POST", "/api/orders", {
+          user_id: $("order-user").value,
+          item: $("order-item").value,
+          quantity: parseInt($("order-qty").value, 10),
+        });
+        show($("order-msg"), `Order ${o.id} placed (served by ${o.served_by.color}, receipt queued: ${o.receipt_queued})`);
+        $("order-item").value = "";
+        await refreshOrders();
+      } catch (e) {
+        show($("order-msg"), e.message, true);
+      }
+    });
+
+    $("who-refresh").addEventListener("click", refreshWho);
+    $("orders-refresh").addEventListener("click", refreshOrders);
+
+    refreshWho();
+    refreshUsers().catch((e) => show($("user-msg"), "Could not load users: " + e.message, true));
+    refreshOrders();
+  </script>
+</body>
+</html>
