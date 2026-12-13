@@ -13,8 +13,10 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+# Install the pinned dependencies, then remove pip and setuptools: the running container needs
+# no package manager (smaller attack surface), and pip vendors an old setuptools that Trivy flags.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python -m pip uninstall -y setuptools pip
 
 COPY app.py .
 
