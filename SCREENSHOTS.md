@@ -32,3 +32,9 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [ ] IAM > Roles > cc-taha-github-deploy > Trust relationships (the `sub` condition, main branch only)
 - [ ] GitHub repo > Settings > Secrets and variables > Actions (names only, values hidden)
 - [ ] GitHub repo > Settings > Branches: the protection rule for main with the 5 required checks
+
+## Phase 5 (PR pipeline)
+- [x] PR #2: checks box with `checkov` failing and "Merging is blocked" (taken before closing)
+- [x] PR #2: failed checkov log showing CKV_AWS_24 on security.tf
+- [ ] PR #1: all 5 checks green + "Merged" (https://github.com/TahaShafique11/cloud-bluegreen/pull/1)
+- [ ] Actions tab: the `pr` workflow runs (one green, one red)

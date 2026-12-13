@@ -1,5 +1,5 @@
 # Progress
-Current phase: 4 - GitHub repo + OIDC wiring
+Current phase: 5 - PR pipeline (pr.yml)
 Status: done (waiting for "continue")
 Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -> run `terraform destroy` at the end of the session unless continuing
 
@@ -9,7 +9,7 @@ Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -
 - [x] Phase 2 - Terraform infrastructure (2026-12-13) - 57 resource blocks in 11 files; terraform fmt -check + init -backend=false + validate PASS; checkov 3.4.15: 285 passed, 0 failed, 38 skipped (21 rules, all justified inline + in REPORT_NOTES); AZs pinned to us-east-1a/b (use1-az1/az2)
 - [x] Phase 3 - First deploy (2026-12-13) - state bucket + ECR first, 3 images pushed (tag initial), apply 87 added; 4 services stable/COMPLETED, all targets healthy; all health paths 200 via ALB, user+order created, X-Target green/blue routing OK, receipt receipts/e8aec9e2.json in S3, DLQ empty; tasks in private subnets 10.0.10/11.x with NO public IP
 - [x] Phase 4 - GitHub + OIDC (2026-12-13) - public repo https://github.com/TahaShafique11/cloud-bluegreen pushed; secrets AWS_ROLE_ARN + AWS_REGION, variable PROJECT_NAME; whoami run 49104118953 SUCCESS (assumed-role/cc-taha-github-deploy, read SSM); first run failed: repo uses GitHub immutable OIDC sub -> trust policy updated (github_oidc_subject_prefix); branch protection on main: PR + 5 required checks, admins not enforced
-- [ ] Phase 5 - PR pipeline (pr.yml)
+- [x] Phase 5 - PR pipeline (2026-12-13) - pr.yml (test matrix, checkov-action v12.3151.0 = checkov 3.4.15, terraform fmt/init -backend=false/validate; actions pinned: checkout v7.0.1, setup-python v7.1.0, setup-terraform v4.0.1); PR #1 all 5 green -> merged; PR #2 SSH 0.0.0.0/0 -> checkov FAIL CKV_AWS_24, BLOCKED, closed unmerged
 - [ ] Phase 6 - Deploy pipeline (deploy.yml + scripts)
 - [ ] Phase 7 - Demo rehearsal
 - [ ] Phase 8 - Documentation for submission

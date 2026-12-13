@@ -51,6 +51,13 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Branch protection on `main`:** changes go through a pull request, and the five `pr.yml` checks (`test (frontend|users|orders)`, `checkov`, `terraform-validate`) must pass before merging; force pushes and branch deletion are blocked. Trade-off: "include administrators" is off so the owner can push directly for the deploy demos; for other contributors the security gate is mandatory.
 - **Actions pinned to release tags:** e.g. `aws-actions/configure-aws-credentials@v6.3.2`, so a new major version cannot change pipeline behaviour unexpectedly (a full commit SHA would be stricter still).
 
+### Phase 5 (PR pipeline)
+- **Three independent jobs, all required by branch protection:** `test` (matrix over the 3 services, pytest on Python 3.12), `checkov` (IaC security scan of `infra/`, `soft_fail: false`) and `terraform-validate` (`fmt -check`, `init -backend=false`, `validate`). A PR can only merge when all five checks are green.
+- **Shift-left security (Week 3 / Lab 10):** an insecure change is caught at review time, before anything reaches AWS. Demo: PR #2 added SSH (port 22) from 0.0.0.0/0 to the services SG; Checkov failed it with CKV_AWS_24 and GitHub marked the PR `BLOCKED`. It was closed without merging. PR #1 (the pipeline itself) passed all five checks and merged cleanly.
+- **The PR pipeline has no cloud credentials:** `permissions: contents: read`, no AWS login, `terraform init -backend=false`. A malicious PR cannot reach AWS or the state file. Only `deploy.yml` on `main` can assume the deploy role (OIDC trust is `main`-only).
+- **Checkov version pinned to match local (3.4.15):** `checkov-action@v12.3151.0`. Unpinned, a new Checkov release could add rules and suddenly fail unrelated PRs (this happened locally with CKV_AWS_394 in Phase 2); upgrading is a deliberate change.
+- **`fail-fast: false` and `concurrency` with `cancel-in-progress`:** every service's test result is visible even if one fails, and pushing a new commit to a PR cancels the outdated run (saves runner minutes).
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 
