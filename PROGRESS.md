@@ -1,13 +1,13 @@
 # Progress
-Current phase: 2 - Terraform infrastructure (code only)
+Current phase: 3 - First deploy, by hand
 Status: done (waiting for "continue")
-Cloud resources currently running: no
+Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -> run `terraform destroy` at the end of the session unless continuing
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
 - [x] Phase 1 - The app, locally (2026-12-13) - 3 Flask services, 22 pytest tests pass (users 8, orders 10, frontend 4); docker compose (nginx 'ALB' on :8080, orders blue+green) healthy; curl through :8080 reaches all 3, X-Target header routing works; containers run as non-root appuser
 - [x] Phase 2 - Terraform infrastructure (2026-12-13) - 57 resource blocks in 11 files; terraform fmt -check + init -backend=false + validate PASS; checkov 3.4.15: 285 passed, 0 failed, 38 skipped (21 rules, all justified inline + in REPORT_NOTES); AZs pinned to us-east-1a/b (use1-az1/az2)
-- [ ] Phase 3 - First deploy, by hand
+- [x] Phase 3 - First deploy (2026-12-13) - state bucket + ECR first, 3 images pushed (tag initial), apply 87 added; 4 services stable/COMPLETED, all targets healthy; all health paths 200 via ALB, user+order created, X-Target green/blue routing OK, receipt receipts/e8aec9e2.json in S3, DLQ empty; tasks in private subnets 10.0.10/11.x with NO public IP
 - [ ] Phase 4 - GitHub repo + OIDC wiring
 - [ ] Phase 5 - PR pipeline (pr.yml)
 - [ ] Phase 6 - Deploy pipeline (deploy.yml + scripts)
@@ -16,13 +16,20 @@ Cloud resources currently running: no
 - [ ] Phase 9 - Cleanup
 
 ## Values I chose
-project_name=cc-taha, region=us-east-1, repo=cloud-bluegreen (public, GitHub user TahaShafique11), ALB DNS=(not yet known)
-AWS account=661771927840 (personal account, IAM user u2023716-admin) -> full IAM approach: OIDC + per-service roles, lab_role_arn=""
+project_name=cc-taha, region=us-east-1, repo=cloud-bluegreen (public, GitHub user TahaShafique11), ALB DNS=cc-taha-alb-519921708.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
+AWS account=742912970381 (NEW personal account, 2026-12-13; IAM user Taha-ad1 with AdministratorAccess, CLI via `aws login --profile cc-taha` = temporary credentials, no access keys) -> full IAM approach: OIDC + per-service roles, lab_role_arn=""
+Old account 661771927840 is NOT used (no active credits); nothing was ever created there by this project.
+github_deploy_role_arn=arn:aws:iam::742912970381:role/cc-taha-github-deploy, receipts bucket=cc-taha-receipts-742912970381, state bucket=cc-taha-tfstate-742912970381
+AZs in new account: us-east-1a=use1-az1, us-east-1b=use1-az2 (both support Fargate). Lambda concurrency limit 10.
 git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 
 ## Open issues / things I must do by hand
+- Every session: run `aws login --profile cc-taha` (sign in as Taha-ad1, account 742912970381); all commands use AWS_PROFILE=cc-taha.
+- New account has no active credits: charges go to the card (~$0.14/h while the stack is up). Set a $5 AWS Budget alert in the console if not done.
+- Old account 661771927840: consider deleting the unused access key of user u2023716-admin.
 - Checkov lives in its own venv: run `.venv-checkov/bin/python -m checkov.main -d infra/ --framework terraform` (the space in the folder name breaks the `checkov` launcher script).
 - Local stack may still be running: stop it with `docker compose down` when done looking at http://localhost:8080.
 - Local tests use the project venv: `.venv/bin/python -m pytest` inside each services/<name>/ folder.
-- Phase 3 costs money (~$3-3.50/day while up). Create infra/terraform.tfvars with github_repo = "TahaShafique11/cloud-bluegreen".
+- Rebuild after destroy: `terraform apply -target=aws_ecr_repository.this` -> `scripts/push-images.sh` -> `terraform apply` (ECR repos are destroyed too, so images must be pushed again).
+- Docker: ~/.docker/daemon.json has max-concurrent-uploads=1 (slow uplink fix); backup at ~/.docker/daemon.json.bak-20261213.
 - Phase 4: run `gh auth login` to connect GitHub.

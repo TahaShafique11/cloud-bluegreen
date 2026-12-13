@@ -11,5 +11,17 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [ ] `terraform validate` -> Success
 - [ ] `checkov -d infra/` summary: 285 passed, 0 failed, 38 skipped
 
-## Phase 3 (first deploy)
-- [ ] (to be listed)
+## Phase 3 (first deploy) - take these before any destroy
+- [ ] Terminal: `terraform apply` ending with "Apply complete! Resources: 87 added"
+- [ ] Browser: the shop at the ALB URL with a user, an order and the "orders blue" box
+- [ ] Terminal: `curl -H "X-Target: green" <ALB>/api/orders/health` returning color green
+- [ ] ECS console: cluster `cc-taha-cluster` with 4 services, each 1/1 running
+- [ ] EC2 > Target groups: the 4 target groups, each target "healthy"
+- [ ] EC2 > Load balancers > cc-taha-alb > Listeners > rules: weighted rule (blue 100 / green 0) + X-Target test rules + /api/users*
+- [ ] VPC console: "Resource map" of cc-taha-vpc (public/private subnets, IGW, NAT)
+- [ ] ECS task > Networking: private IP only, no public IP (privacy proof)
+- [ ] Security groups: services-sg inbound = port 8000 from alb-sg only
+- [ ] S3: receipts bucket with `receipts/<order-id>.json`, + Permissions tab showing Block Public Access on
+- [ ] Lambda cc-taha-notify > Monitor: invocations graph (SQS trigger)
+- [ ] IAM > Roles: cc-taha-task-orders policy (only sqs:SendMessage + KMS), cc-taha-task-users (no policies)
+- [ ] Systems Manager > Parameter Store: the /cc-taha/... parameters
