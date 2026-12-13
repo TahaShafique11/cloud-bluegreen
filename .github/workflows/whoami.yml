@@ -1,0 +1,41 @@
+# Proves GitHub Actions can reach AWS without any stored access keys (Week 3).
+# Personal account: OIDC -> sts:AssumeRoleWithWebIdentity on the cc-taha-github-deploy role,
+# which trusts ONLY repo:<owner>/<repo>:ref:refs/heads/main.
+# Learner Lab fallback: uses the AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN secrets.
+name: whoami
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # allow this job to request a GitHub OIDC token
+  contents: read
+
+jobs:
+  whoami:
+    runs-on: ubuntu-latest
+    env:
+      HAS_ROLE: ${{ secrets.AWS_ROLE_ARN != '' }}
+    steps:
+      - name: Configure AWS credentials (OIDC role)
+        if: env.HAS_ROLE == 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-session-name: gh-whoami-${{ github.run_id }}
+
+      - name: Configure AWS credentials (Learner Lab keys)
+        if: env.HAS_ROLE != 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Who am I?
+        run: aws sts get-caller-identity
+
+      - name: Can read pipeline parameters (least-privilege check)
+        run: aws ssm get-parameter --name "/${{ vars.PROJECT_NAME }}/alb/dns_name" --query Parameter.Value --output text
