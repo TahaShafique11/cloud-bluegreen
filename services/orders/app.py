@@ -14,7 +14,7 @@ COLOR = os.environ.get("COLOR", "n/a")              # blue / green, set by the E
 
 # Demo switch for the rollback demo. When True, GET /api/orders returns 500 while
 # /api/orders/health still returns 200, so the deploy and smoke test pass but the canary catches it.
-DEMO_BREAK_ORDERS = False
+DEMO_BREAK_ORDERS = True
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(SERVICE)
