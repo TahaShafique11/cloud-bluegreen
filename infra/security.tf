@@ -106,3 +106,13 @@ data "aws_iam_policy_document" "kms" {
     }
   }
 }
+
+# DEMO ONLY (Phase 5 security gate): an insecure rule that Checkov must block.
+resource "aws_vpc_security_group_ingress_rule" "services_ssh_anywhere" {
+  security_group_id = aws_security_group.services.id
+  description       = "SSH from anywhere (insecure, should be blocked)"
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "0.0.0.0/0"
+}
