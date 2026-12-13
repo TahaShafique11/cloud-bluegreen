@@ -15,11 +15,76 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Local nginx "ALB":** `docker-compose.yml` runs nginx on :8080 with the same path rules and the same `X-Target: blue|green` header routing as the real ALB, plus two orders copies (blue/green) from one image, so routing can be tested for free before touching AWS.
 - **Frontend uses same-origin relative URLs and `textContent`:** no CORS configuration is needed behind one ALB, and user input is never inserted as HTML (no XSS).
 
+### Phase 2 (Terraform)
+- **Custom VPC, 2 public + 2 private subnets in 2 AZs, IGW, route tables (Week 5):** ALB and NAT live in public subnets; Fargate tasks live in private subnets with no route from the internet.
+- **One NAT Gateway, not one per AZ (Week 5):** saves ~$1/day. Trade-off: if that AZ fails, private tasks lose outbound access (ECR pulls, SQS). Production would use one NAT per AZ.
+- **`map_public_ip_on_launch = false` and `assign_public_ip = false` (Week 5):** nothing gets a public IP by accident; tasks are reachable only through the ALB.
+- **Default security group locked down + VPC Flow Logs (Week 5):** the default SG has no rules so it cannot be used by mistake; flow logs record accepted/rejected traffic as audit evidence.
+- **SG-references-SG (Week 6/9):** `services-sg` allows port 8000 only from `alb-sg` (not from a CIDR), and `alb-sg` may only send to `services-sg` on 8000. Services egress is HTTPS only (ECR, SQS, CloudWatch via the NAT).
+- **Target type `ip`, deregistration delay 30 s, per-service health checks (Week 6/9):** Fargate `awsvpc` tasks register by IP; 30 s draining keeps deploys fast; each target group checks that service's own `/health` path.
+- **Path routing + header test rules + weighted rule (Week 6/9):** `/api/users*` -> users, `/api/orders*` -> weighted blue/green, `X-Target: blue|green` reaches one copy directly (used to smoke-test the idle copy before it gets real traffic), default -> frontend.
+- **`ignore_changes = [action]` on the weighted rule (Lab 10, drift):** after the first apply the pipeline owns the weights. Without this, `terraform plan` would report the pipeline's weight change as drift and try to reset traffic to blue 100 / green 0, possibly sending users back to an old version.
+- **`ignore_changes = [task_definition]` on ECS services (Lab 10):** the pipeline registers new task definition revisions; without this, `terraform apply` would roll every service back to the `initial` image. Terraform owns the *shape* of the infra, the pipeline owns *which version* runs.
+- **ECS circuit breaker with rollback:** if new tasks fail to start or fail health checks, ECS rolls back to the last working revision by itself; the deploy scripts also check `rolloutState`.
+- **Fargate ARM64 (Graviton):** ~20% cheaper than x86 Fargate, and images build natively on the Apple Silicon laptop (no slow emulation). CI will use GitHub's free ARM runners for public repos.
+- **Read-only root filesystem on every task (Week 8 / security):** a compromised app cannot modify its own code or drop files; gunicorn writes its heartbeat to `/dev/shm`. Tested locally with `read_only: true` in docker-compose.
+- **Separate execution role and task roles (Week 3):** the execution role (ECS agent) can only pull our 3 images and write our log group; the task role (app code) is per service: frontend and users get **no AWS permissions at all**, orders may only `sqs:SendMessage` to its queue.
+- **No `*` resources except APIs that cannot be scoped (Week 3):** `ecr:GetAuthorizationToken`, `ecs:RegisterTaskDefinition`/`DescribeTaskDefinition`, ELB `Describe*`, `cloudwatch:GetMetricStatistics` do not support resource-level permissions in AWS, so they are grouped in one clearly labelled statement; everything else is pinned to our ARNs.
+- **`aws:SourceAccount` in every service trust policy (Week 3):** prevents the "confused deputy" problem (another account tricking an AWS service into using our role).
+- **`iam:PassRole` limited to our roles and to `ecs-tasks.amazonaws.com` (Week 3):** the pipeline cannot hand a more powerful role to a task.
+- **GitHub OIDC role trusted only for `repo:<owner>/<repo>:ref:refs/heads/main` (Week 3):** no long-lived keys in GitHub; a fork, a PR branch or another repo cannot assume the role.
+- **Lambda role is write-only on S3 (Week 7):** `s3:PutObject` on `receipts/*` only; it cannot read, list or delete receipts.
+- **One customer-managed KMS key, rotation on:** encrypts S3, SQS (+DLQ), ECR, CloudWatch log groups and the Lambda environment. The key policy lets CloudWatch Logs use it only for this project's log groups. Costs ~$1/month prorated.
+- **Receipts bucket (Week 4):** private, Block Public Access on, ACLs disabled (BucketOwnerEnforced), versioned, KMS-encrypted, HTTPS-only bucket policy, lifecycle rule to expire old versions. `force_destroy = true` so the demo stack can be destroyed.
+- **SQS with a dead-letter queue + partial batch responses (Week 7):** a bad message is retried 3 times then parked in the DLQ instead of blocking the queue; only failed messages in a batch are retried. Visibility timeout = 6x the Lambda timeout (AWS guidance).
+- **ECR: immutable tags, scan on push, lifecycle policy (Week 8):** a tag (git SHA) always means the same image; images are scanned when pushed; only the newest 15 are kept. `force_delete` lets `terraform destroy` clean up.
+- **SSM Parameter Store hand-off:** Terraform writes cluster/service names, rule and target group ARNs, ALB suffix/DNS and ECR URLs under `/<project>/`; the pipeline only reads them, so CI never needs Terraform state or apply rights.
+- **S3 backend with `use_lockfile = true` (Lab 10):** state is stored remotely, versioned and encrypted; Terraform ≥ 1.10 locks it with a lock file in S3, so no DynamoDB table is needed. `bootstrap-state.sh` creates the bucket once (chicken-and-egg: Terraform cannot store its state in a bucket it has not created yet).
+- **`project_name` validated to ≤ 15 characters:** ALB and target group names are limited to 32 characters (`cc-taha-orders-green` = 20).
+- **`desired_count = 1` per service:** because data is in memory, two tasks would each have their own copy. The subnets still span 2 AZs, so the design is HA-ready once a real database is added.
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 
 ## Checkov skips
-_(filled in Phase 2)_
+Checkov runs with `soft_fail: false` (285 passed, 0 failed, 38 skipped instances of 21 rules). Each skip is written inline as `#checkov:skip=<ID>:<reason>` next to the resource. They fall into four groups:
+
+**1. No domain / HTTPS (intentional for the demo; production adds HTTPS + ACM)**
+| Check | Resource | Why it is skipped |
+|---|---|---|
+| CKV_AWS_260 | `alb_http` SG rule | The ALB is the public entry point, so port 80 from 0.0.0.0/0 is intended. |
+| CKV_AWS_2 | HTTP listener | No domain or ACM certificate, so no HTTPS listener. |
+| CKV_AWS_103 | HTTP listener | TLS policy only applies to HTTPS listeners. |
+| CKV2_AWS_20 | ALB | HTTP->HTTPS redirect needs an HTTPS listener. |
+| CKV_AWS_378 | target groups | ALB->task traffic stays in private subnets; TLS would terminate at the ALB. |
+
+**2. Cost / complexity not justified for a short-lived demo (listed under "what production would add")**
+| Check | Resource | Why it is skipped |
+|---|---|---|
+| CKV2_AWS_28 | ALB | A WAF costs extra. |
+| CKV_AWS_91 | ALB | Access logs need a separate SSE-S3 log bucket; the canary uses CloudWatch metrics. |
+| CKV_AWS_65 | ECS cluster | Container Insights adds per-metric charges; ALB metrics (free) drive the canary. |
+| CKV_AWS_18 | receipts bucket | Access logging needs a second log bucket. |
+| CKV_AWS_144 | receipts bucket | Cross-region replication doubles cost. |
+| CKV2_AWS_62 | receipts bucket | No consumer needs S3 event notifications. |
+| CKV_AWS_272 | Lambda | Code signing needs AWS Signer profiles. |
+| CKV_AWS_50 | Lambda | X-Ray not needed for a single-step notifier. |
+
+**3. The check does not fit how this resource is used**
+| Check | Resource | Why it is skipped |
+|---|---|---|
+| CKV_AWS_150 | ALB | Deletion protection off so `terraform destroy` can stop the hourly cost. |
+| CKV_AWS_117 | Lambda | It only calls SQS/S3 public endpoints; a VPC adds NAT traffic and cold starts for no gain. |
+| CKV_AWS_116 | Lambda | A function DLQ is for async invokes; SQS-triggered failures go to the queue's DLQ (configured). |
+| CKV_AWS_115 | Lambda | Account concurrency limit is 10 and AWS requires 10 unreserved, so reserved concurrency is impossible. |
+| CKV2_AWS_34 | SSM parameters | Values are non-secret names/ARNs, so `String` is correct. |
+
+**4. False positives on the KMS key policy**
+| Check | Resource | Why it is skipped |
+|---|---|---|
+| CKV_AWS_109, CKV_AWS_111, CKV_AWS_356 | KMS key policy | In a key policy, `Resource "*"` means "this key"; the root statement is the AWS-documented default that delegates control to IAM. |
+
+**Findings fixed instead of skipped (cheap wins):** subnets don't auto-assign public IPs, the default SG is locked down, VPC Flow Logs are on, `drop_invalid_header_fields` is on the ALB, every SG rule has a description, tasks use a read-only root filesystem and no public IP, ECR has immutable tags + scan on push + KMS, S3/SQS/logs/Lambda env use a customer-managed KMS key with rotation, log groups keep 365 days, the bucket has versioning + lifecycle + HTTPS-only policy, the queue has a DLQ, and the AZs are pinned by name (CKV_AWS_394).
 
 ## Trade-offs
 _(filled in Phase 8)_

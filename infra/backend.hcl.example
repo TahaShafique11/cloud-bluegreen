@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored) or let scripts/bootstrap-state.sh write it for you.
+# Then: terraform init -backend-config=backend.hcl
+bucket       = "<project_name>-tfstate-<account_id>"
+key          = "<project_name>/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true # Terraform >= 1.10: native S3 state locking, no DynamoDB table

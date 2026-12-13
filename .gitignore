@@ -51,3 +51,7 @@ build/
 
 # ---- Claude Code local settings ----
 .claude/settings.local.json
+
+# ---- Terraform build output (Lambda zip) ----
+infra/build/
+.venv-checkov/

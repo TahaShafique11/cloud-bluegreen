@@ -1,22 +1,27 @@
 # Local dev: the three services plus an nginx "ALB" on http://localhost:8080.
 # Two copies of orders (blue/green) built from the same image, like on AWS.
 # No QUEUE_URL here, so orders only logs instead of sending to SQS.
+# read_only: true mirrors readonlyRootFilesystem in the ECS task definitions.
+# If you rebuild only some services, run `docker compose restart alb` (nginx caches container IPs).
 
 x-healthy: &healthy
   condition: service_healthy
 
 services:
   frontend:
+    read_only: true
     build:
       context: ./services/frontend
       args: { APP_VERSION: local }
 
   users:
+    read_only: true
     build:
       context: ./services/users
       args: { APP_VERSION: local }
 
   orders-blue:
+    read_only: true
     build:                       # built once, tagged, and reused by orders-green
       context: ./services/orders
       args: { APP_VERSION: local }
@@ -25,6 +30,7 @@ services:
       COLOR: blue
 
   orders-green:
+    read_only: true
     image: cloud-bluegreen-orders:local
     pull_policy: never           # local image from the orders-blue build; never pull from a registry
     environment:

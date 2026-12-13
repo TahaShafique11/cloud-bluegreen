@@ -34,4 +34,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000'+os.environ['HEALTH_PATH'], timeout=2)" || exit 1
 
 # One worker so the in-memory store is shared by every request in this task; threads give concurrency.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--access-logfile", "-", "app:app"]
+# Worker heartbeat files go to /dev/shm (tmpfs) so the root filesystem can be read-only on ECS.
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/dev/shm", "--access-logfile", "-", "app:app"]

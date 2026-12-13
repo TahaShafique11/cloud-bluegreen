@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (gitignored) and fill in your values.
+project_name = "cc-taha"
+region       = "us-east-1"
+
+# GitHub repository (owner/name) whose main branch may assume the deploy role via OIDC.
+github_repo = "your-github-user/cloud-bluegreen"
+
+# AWS Academy Learner Lab ONLY: the ARN of LabRole. Leave empty on a personal account.
+lab_role_arn = ""
+
+# Tag pushed by scripts/push-images.sh for the first deploy.
+image_tag = "initial"
