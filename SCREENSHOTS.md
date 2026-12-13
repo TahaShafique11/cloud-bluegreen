@@ -38,3 +38,12 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [x] PR #2: failed checkov log showing CKV_AWS_24 on security.tf
 - [ ] PR #1: all 5 checks green + "Merged" (https://github.com/TahaShafique11/cloud-bluegreen/pull/1)
 - [ ] Actions tab: the `pr` workflow runs (one green, one red)
+
+## Phase 6 (deploy pipeline)
+- [ ] Actions: successful `deploy` run 49116301596 with all 4 jobs green (changes + 3 deploys)
+- [ ] `deploy (orders)` log: the canary lines (Traffic now 10% / 50% / 100%, Probes 0 non-2xx, CloudWatch 0, "green is now LIVE (version c2eaaf1)")
+- [ ] `deploy (orders)` log: Trivy step passed (no fixable CRITICAL/HIGH)
+- [ ] EC2 -> Load Balancers -> cc-taha-alb -> listener rules: the orders rule now green 100 / blue 0
+- [ ] ECS -> cc-taha-orders-green -> deployments: revision 3 COMPLETED; blue still on revision 1 (standby)
+- [ ] Browser: the shop page subtitle "Deployed by the GitHub Actions pipeline (version c2eaaf1)"
+- [ ] Optional: the failed first run 49114244764 (shows that a failed check stops the deploy before traffic moves)

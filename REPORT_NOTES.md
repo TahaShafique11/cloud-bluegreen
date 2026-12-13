@@ -58,6 +58,17 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Checkov version pinned to match local (3.4.15):** `checkov-action@v12.3151.0`. Unpinned, a new Checkov release could add rules and suddenly fail unrelated PRs (this happened locally with CKV_AWS_394 in Phase 2); upgrading is a deliberate change.
 - **`fail-fast: false` and `concurrency` with `cancel-in-progress`:** every service's test result is visible even if one fails, and pushing a new commit to a PR cancels the outdated run (saves runner minutes).
 
+### Phase 6 (deploy pipeline)
+- **The image is the artifact (Week 8):** built once per commit, tagged with the short git SHA (also baked in as `APP_VERSION`), pushed to immutable ECR tags; the same image moves through smoke test, canary and live. Health responses show the SHA, so we can prove which build answers.
+- **Pipeline reads infra from SSM, never runs Terraform (Lab 10 + Week 3):** the deploy role can only register task definitions, update our 4 services, modify the one orders rule and read `/cc-taha/*`, which is far less than `terraform apply` would need.
+- **Rolling for frontend/users, blue/green for orders:** rolling is cheap (one copy) and ECS + the circuit breaker already replace tasks safely. Orders is the service we treat as risky, so it gets two full copies and a gradual weighted shift with an instant rollback (flip the weights back, no redeploy). Trade-off: blue/green doubles the orders compute cost.
+- **"Stable" is not proof:** after `services-stable`, the scripts check that the PRIMARY deployment is OUR new revision with `rolloutState` COMPLETED, because a circuit-breaker rollback also ends stable (on the old revision). The first real run showed `rolloutState` flips to COMPLETED about 1 s after the waiter returns, so the scripts poll for it (up to 5 min).
+- **Smoke test is health-only, on purpose:** the idle copy is checked with `X-Target: <idle>` for 200 + the expected version. Functional errors (a healthy task that returns 500 on real requests) are left to the canary, which is the point of Phase 7's rollback demo. Production would also smoke-test real endpoints before sending any user traffic.
+- **Canary 10 -> 50 -> 100 with two signals (Week 6/9 ALB):** per step, 50 real `GET /api/orders` requests through the normal path (client view) plus CloudWatch `HTTPCode_Target_5XX_Count` for the idle target group (server view). Any failure sets live 100 / idle 0 and fails the job; a `trap` also rolls back if the job dies mid-canary. Trade-off: about 1 minute per step is fast for a demo; production would hold longer and watch latency too.
+- **Weights changed by the pipeline, ignored by Terraform (Lab 10 drift):** `ignore_changes = [action]` on the weighted rule means `terraform plan` doesn't try to put blue back to 100 after every deploy.
+- **Trivy gate:** fixable CRITICAL/HIGH fail the build before anything reaches ECR (`ignore-unfixed` so we're not blocked by CVEs that have no fix yet). It found CVE-2025-47273 in the setuptools copy that pip vendors; we removed pip and setuptools from the runtime image (the container needs no package manager), which also shrinks the attack surface.
+- **One deploy at a time:** `concurrency: deploy-main` with `cancel-in-progress: false`, so a new push queues instead of killing a canary halfway. ARM runners build natively for the ARM64 Fargate tasks (no QEMU emulation).
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 

@@ -1,5 +1,5 @@
 # Progress
-Current phase: 5 - PR pipeline (pr.yml)
+Current phase: 6 - Deploy pipeline (deploy.yml + scripts)
 Status: done (waiting for "continue")
 Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -> run `terraform destroy` at the end of the session unless continuing
 
@@ -10,7 +10,7 @@ Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -
 - [x] Phase 3 - First deploy (2026-12-13) - state bucket + ECR first, 3 images pushed (tag initial), apply 87 added; 4 services stable/COMPLETED, all targets healthy; all health paths 200 via ALB, user+order created, X-Target green/blue routing OK, receipt receipts/e8aec9e2.json in S3, DLQ empty; tasks in private subnets 10.0.10/11.x with NO public IP
 - [x] Phase 4 - GitHub + OIDC (2026-12-13) - public repo https://github.com/TahaShafique11/cloud-bluegreen pushed; secrets AWS_ROLE_ARN + AWS_REGION, variable PROJECT_NAME; whoami run 49104118953 SUCCESS (assumed-role/cc-taha-github-deploy, read SSM); first run failed: repo uses GitHub immutable OIDC sub -> trust policy updated (github_oidc_subject_prefix); branch protection on main: PR + 5 required checks, admins not enforced
 - [x] Phase 5 - PR pipeline (2026-12-13) - pr.yml (test matrix, checkov-action v12.3151.0 = checkov 3.4.15, terraform fmt/init -backend=false/validate; actions pinned: checkout v7.0.1, setup-python v7.1.0, setup-terraform v4.0.1); PR #1 all 5 green -> merged; PR #2 SSH 0.0.0.0/0 -> checkov FAIL CKV_AWS_24, BLOCKED, closed unmerged
-- [ ] Phase 6 - Deploy pipeline (deploy.yml + scripts)
+- [x] Phase 6 - Deploy pipeline (2026-12-13) - deploy.yml (paths-filter v4.0.3, ARM runner, Trivy v0.36.0, ECR push, rolling/bluegreen scripts); pip+setuptools removed from runtime images (Trivy HIGH CVE-2025-47273 in pip's vendored setuptools 70.3.0); run 49114244764 FAILED (script checked rolloutState 1s before COMPLETED; traffic untouched) -> PR #4 polls for COMPLETED; run 49116301596 SUCCESS: frontend+users rolling to c2eaaf1, orders green deployed, smoke OK, canary 10->50->100 with 0/50 failed probes and 0 CloudWatch 5xx per step; green LIVE (c2eaaf1), blue standby (initial)
 - [ ] Phase 7 - Demo rehearsal
 - [ ] Phase 8 - Documentation for submission
 - [ ] Phase 9 - Cleanup
@@ -24,6 +24,7 @@ AZs in new account: us-east-1a=use1-az1, us-east-1b=use1-az2 (both support Farga
 git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 
 ## Open issues / things I must do by hand
+- Orders traffic is now green 100 / blue 0 (live = green). The next orders deploy goes to BLUE. After a destroy+rebuild Terraform resets it to blue 100.
 - Every session: run `aws login --profile cc-taha` (sign in as Taha-ad1, account 742912970381); all commands use AWS_PROFILE=cc-taha.
 - New account has no active credits: charges go to the card (~$0.14/h while the stack is up). Set a $5 AWS Budget alert in the console if not done.
 - Old account 661771927840: consider deleting the unused access key of user u2023716-admin.
