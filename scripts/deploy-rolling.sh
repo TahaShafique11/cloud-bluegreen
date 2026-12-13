@@ -49,12 +49,22 @@ log "Service updated, waiting for it to become stable (up to ~10 min)..."
 aws ecs wait services-stable --cluster "${CLUSTER}" --services "${SERVICE}"
 
 # 3. "Stable" is not enough: after a circuit-breaker rollback the service is stable on the OLD
-#    revision. Confirm the PRIMARY deployment runs the new revision and its rollout COMPLETED.
-read -r PRIMARY_TD ROLLOUT < <(aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
-  --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)
-if [[ "${PRIMARY_TD}" != "${NEW_TD}" || "${ROLLOUT}" != "COMPLETED" ]]; then
-  log "FAILED: primary deployment is ${PRIMARY_TD##*/} (${ROLLOUT}), expected ${NEW_TD##*/} COMPLETED."
-  log "The ECS circuit breaker most likely rolled back. Check the service events and task logs."
+#    revision, and rolloutState flips to COMPLETED a few seconds AFTER the waiter returns.
+#    Poll until the PRIMARY deployment is the new revision with rollout COMPLETED.
+for attempt in $(seq 1 30); do
+  read -r PRIMARY_TD ROLLOUT < <(aws ecs describe-services --cluster "${CLUSTER}" --services "${SERVICE}" \
+    --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)
+  if [[ "${PRIMARY_TD}" != "${NEW_TD}" || "${ROLLOUT}" == "FAILED" ]]; then
+    log "FAILED: primary deployment is ${PRIMARY_TD##*/} (${ROLLOUT}), expected ${NEW_TD##*/} COMPLETED."
+    log "The ECS circuit breaker most likely rolled back. Check the service events and task logs."
+    exit 1
+  fi
+  [[ "${ROLLOUT}" == "COMPLETED" ]] && break
+  log "Rollout of ${NEW_TD##*/} is ${ROLLOUT} (check ${attempt}/30), waiting..."
+  sleep 10
+done
+if [[ "${ROLLOUT}" != "COMPLETED" ]]; then
+  log "FAILED: rollout of ${NEW_TD##*/} did not reach COMPLETED within 5 minutes."
   exit 1
 fi
 log "Primary deployment = ${NEW_TD##*/}, rollout COMPLETED"
