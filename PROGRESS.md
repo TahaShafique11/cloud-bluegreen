@@ -1,7 +1,7 @@
 # Progress
 Current phase: 7 - Demo rehearsal
 Status: done (waiting for "continue")
-Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -> run `terraform destroy` at the end of the session unless continuing
+Cloud resources currently running: NO - full stack destroyed 2026-12-13 ~21:20 PKT (91 destroyed; verified 0 ALBs, NATs, ECS clusters, EIPs, VPCs, ECR repos, Lambdas, SQS). Only the state bucket cc-taha-tfstate-742912970381 remains (pennies/month).
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
@@ -24,6 +24,8 @@ AZs in new account: us-east-1a=use1-az1, us-east-1b=use1-az2 (both support Farga
 git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 
 ## Open issues / things I must do by hand
+- NEXT SESSION (planned 2026-12-14): Phase 8 docs. The user also wants to change the frontend interface and add a database later (new work beyond the brief; decide the design first, then it goes through PR + deploy).
+- Screenshots still to take for Phases 3-7 that need the live stack (ECS, ALB rules, S3 receipt, shop page): need a rebuild (ECR apply -> push-images.sh, which re-uploads the images (slow upload) -> full apply; new ALB DNS; orders resets to blue 100). GitHub screenshots (Actions runs, PRs, logs) can be taken any time.
 - Orders traffic is now blue 100 / green 0 (live = blue, 6e2de0d; green standby c2eaaf1). The next orders deploy goes to GREEN. After a destroy+rebuild Terraform resets it to blue 100.
 - Every session: run `aws login --profile cc-taha` (sign in as Taha-ad1, account 742912970381); all commands use AWS_PROFILE=cc-taha.
 - New account has no active credits: charges go to the card (~$0.14/h while the stack is up). Set a $5 AWS Budget alert in the console if not done.
