@@ -20,6 +20,9 @@ locals {
   lambda_role_arn        = local.create_iam ? aws_iam_role.notify_lambda[0].arn : var.lab_role_arn
   flow_logs_role_arn     = local.create_iam ? aws_iam_role.flow_logs[0].arn : var.lab_role_arn
   github_deploy_role_arn = local.create_iam ? aws_iam_role.github_deploy[0].arn : var.lab_role_arn
+
+  # Immutable format (with numeric IDs) when given, otherwise the classic "repo:<owner>/<repo>".
+  github_sub_prefix = var.github_oidc_subject_prefix != "" ? var.github_oidc_subject_prefix : "repo:${var.github_repo}"
 }
 
 # ---------------------------------------------------------------------------
@@ -237,7 +240,7 @@ data "aws_iam_policy_document" "trust_github" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = ["${local.github_sub_prefix}:ref:refs/heads/main"]
     }
   }
 }

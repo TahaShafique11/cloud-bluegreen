@@ -25,3 +25,10 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [ ] Lambda cc-taha-notify > Monitor: invocations graph (SQS trigger)
 - [ ] IAM > Roles: cc-taha-task-orders policy (only sqs:SendMessage + KMS), cc-taha-task-users (no policies)
 - [ ] Systems Manager > Parameter Store: the /cc-taha/... parameters
+
+## Phase 4 (GitHub + OIDC)
+- [ ] GitHub Actions: the successful `whoami` run, showing `assumed-role/cc-taha-github-deploy/...`
+- [ ] (Optional, good for the viva) the first failed run with "Not authorized to perform sts:AssumeRoleWithWebIdentity" - shows the trust policy really restricts who can log in
+- [ ] IAM > Roles > cc-taha-github-deploy > Trust relationships (the `sub` condition, main branch only)
+- [ ] GitHub repo > Settings > Secrets and variables > Actions (names only, values hidden)
+- [ ] GitHub repo > Settings > Branches: the protection rule for main with the 5 required checks

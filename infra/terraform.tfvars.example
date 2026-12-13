@@ -10,3 +10,8 @@ lab_role_arn = ""
 
 # Tag pushed by scripts/push-images.sh for the first deploy.
 image_tag = "initial"
+
+# Newer GitHub repos use immutable OIDC subjects; copy sub_claim_prefix from:
+#   gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+# Leave empty for the classic "repo:<owner>/<repo>" format.
+github_oidc_subject_prefix = ""

@@ -1,5 +1,5 @@
 # Progress
-Current phase: 3 - First deploy, by hand
+Current phase: 4 - GitHub repo + OIDC wiring
 Status: done (waiting for "continue")
 Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -> run `terraform destroy` at the end of the session unless continuing
 
@@ -8,7 +8,7 @@ Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -
 - [x] Phase 1 - The app, locally (2026-12-13) - 3 Flask services, 22 pytest tests pass (users 8, orders 10, frontend 4); docker compose (nginx 'ALB' on :8080, orders blue+green) healthy; curl through :8080 reaches all 3, X-Target header routing works; containers run as non-root appuser
 - [x] Phase 2 - Terraform infrastructure (2026-12-13) - 57 resource blocks in 11 files; terraform fmt -check + init -backend=false + validate PASS; checkov 3.4.15: 285 passed, 0 failed, 38 skipped (21 rules, all justified inline + in REPORT_NOTES); AZs pinned to us-east-1a/b (use1-az1/az2)
 - [x] Phase 3 - First deploy (2026-12-13) - state bucket + ECR first, 3 images pushed (tag initial), apply 87 added; 4 services stable/COMPLETED, all targets healthy; all health paths 200 via ALB, user+order created, X-Target green/blue routing OK, receipt receipts/e8aec9e2.json in S3, DLQ empty; tasks in private subnets 10.0.10/11.x with NO public IP
-- [ ] Phase 4 - GitHub repo + OIDC wiring
+- [x] Phase 4 - GitHub + OIDC (2026-12-13) - public repo https://github.com/TahaShafique11/cloud-bluegreen pushed; secrets AWS_ROLE_ARN + AWS_REGION, variable PROJECT_NAME; whoami run 49104118953 SUCCESS (assumed-role/cc-taha-github-deploy, read SSM); first run failed: repo uses GitHub immutable OIDC sub -> trust policy updated (github_oidc_subject_prefix); branch protection on main: PR + 5 required checks, admins not enforced
 - [ ] Phase 5 - PR pipeline (pr.yml)
 - [ ] Phase 6 - Deploy pipeline (deploy.yml + scripts)
 - [ ] Phase 7 - Demo rehearsal
@@ -16,7 +16,7 @@ Cloud resources currently running: YES (since 2026-12-13 ~16:10 PKT, ~$0.14/h) -
 - [ ] Phase 9 - Cleanup
 
 ## Values I chose
-project_name=cc-taha, region=us-east-1, repo=cloud-bluegreen (public, GitHub user TahaShafique11), ALB DNS=cc-taha-alb-519921708.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
+project_name=cc-taha, region=us-east-1, repo=TahaShafique11/cloud-bluegreen (public), OIDC sub prefix=repo:TahaShafique11@191998595/cloud-bluegreen@1494940965, ALB DNS=cc-taha-alb-519921708.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
 AWS account=742912970381 (NEW personal account, 2026-12-13; IAM user Taha-ad1 with AdministratorAccess, CLI via `aws login --profile cc-taha` = temporary credentials, no access keys) -> full IAM approach: OIDC + per-service roles, lab_role_arn=""
 Old account 661771927840 is NOT used (no active credits); nothing was ever created there by this project.
 github_deploy_role_arn=arn:aws:iam::742912970381:role/cc-taha-github-deploy, receipts bucket=cc-taha-receipts-742912970381, state bucket=cc-taha-tfstate-742912970381
@@ -32,4 +32,4 @@ git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 - Local tests use the project venv: `.venv/bin/python -m pytest` inside each services/<name>/ folder.
 - Rebuild after destroy: `terraform apply -target=aws_ecr_repository.this` -> `scripts/push-images.sh` -> `terraform apply` (ECR repos are destroyed too, so images must be pushed again).
 - Docker: ~/.docker/daemon.json has max-concurrent-uploads=1 (slow uplink fix); backup at ~/.docker/daemon.json.bak-20261213.
-- Phase 4: run `gh auth login` to connect GitHub.
+- gh is logged in as TahaShafique11 (keyring). Phase 5 job names MUST be exactly: test (frontend), test (users), test (orders), checkov, terraform-validate (they are the required checks).

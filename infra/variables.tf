@@ -24,6 +24,22 @@ variable "github_repo" {
   }
 }
 
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    The `sub` prefix GitHub puts in this repo's OIDC tokens. Leave empty for the classic format
+    "repo:<owner>/<repo>". Newer repos use GitHub's immutable format, which adds the permanent
+    numeric owner/repo IDs ("repo:<owner>@<owner_id>/<repo>@<repo_id>"); read it with
+    `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` (field sub_claim_prefix).
+  EOT
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.github_oidc_subject_prefix == "" || can(regex("^repo:[^:*]+$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix must look like repo:<owner>[@id]/<repo>[@id] with no wildcards."
+  }
+}
+
 variable "lab_role_arn" {
   description = "AWS Academy Learner Lab only: ARN of the pre-made LabRole. When set, no IAM roles or OIDC provider are created and this role is used everywhere."
   type        = string

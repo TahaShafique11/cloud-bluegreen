@@ -44,6 +44,13 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **`project_name` validated to ≤ 15 characters:** ALB and target group names are limited to 32 characters (`cc-taha-orders-green` = 20).
 - **`desired_count = 1` per service:** because data is in memory, two tasks would each have their own copy. The subnets still span 2 AZs, so the design is HA-ready once a real database is added.
 
+### Phase 4 (GitHub + OIDC)
+- **OIDC instead of access keys (Week 3):** GitHub Actions gets a short-lived token from GitHub, AWS STS checks it against the OIDC provider and the role's trust policy, and returns 1-hour credentials. Nothing secret is stored in GitHub: `AWS_ROLE_ARN` is only an identifier and is useless outside this repo's `main` branch.
+- **GitHub's immutable OIDC subject (Week 3):** this repo's tokens carry `repo:TahaShafique11@191998595/cloud-bluegreen@1494940965:ref:refs/heads/main` (permanent numeric owner and repo IDs). The first `whoami` run failed with "Not authorized to perform sts:AssumeRoleWithWebIdentity" because the role trusted the old name-only format; we matched the trust policy to the new format (`github_oidc_subject_prefix`). Benefit: if the repo were renamed or deleted and someone re-created the same name, their workflows still could not assume our role.
+- **`whoami.yml` kept as evidence:** a manual workflow that runs `sts get-caller-identity` and reads one SSM parameter, proving both the OIDC login and the narrow pipeline permissions. It already contains the Learner Lab fallback (`HAS_ROLE` job env + two conditional credential steps).
+- **Branch protection on `main`:** changes go through a pull request, and the five `pr.yml` checks (`test (frontend|users|orders)`, `checkov`, `terraform-validate`) must pass before merging; force pushes and branch deletion are blocked. Trade-off: "include administrators" is off so the owner can push directly for the deploy demos; for other contributors the security gate is mandatory.
+- **Actions pinned to release tags:** e.g. `aws-actions/configure-aws-credentials@v6.3.2`, so a new major version cannot change pipeline behaviour unexpectedly (a full commit SHA would be stricter still).
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 
