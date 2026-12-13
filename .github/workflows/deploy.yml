@@ -1,0 +1,133 @@
+# Deploy pipeline: push to main (services/** changed) or manual run.
+#   changes -> for each changed service: build (APP_VERSION = short SHA) -> Trivy -> push to ECR -> deploy
+#   frontend, users: rolling deploy        (scripts/deploy-rolling.sh)
+#   orders:          blue/green + canary   (scripts/deploy-bluegreen.sh, 10 -> 50 -> 100, auto-rollback)
+# AWS access: OIDC role trusted only for this repo's main branch (no stored keys).
+# The pipeline never runs terraform apply: it reads infra values from SSM Parameter Store.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ["services/**"]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Which service to build and deploy
+        type: choice
+        options: [all, frontend, users, orders]
+        default: all
+
+permissions:
+  id-token: write # needed to request the GitHub OIDC token
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false # never cancel a deploy in the middle of a canary; queue the next one
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Which services changed?
+        id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@v4.0.3
+        with:
+          filters: |
+            frontend: services/frontend/**
+            users: services/users/**
+            orders: services/orders/**
+
+      - name: Build the service list
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.service }}
+          CHANGED: ${{ steps.filter.outputs.changes }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$INPUT" = "all" ]; then S='["frontend","users","orders"]'; else S="[\"$INPUT\"]"; fi
+          else
+            S="${CHANGED:-[]}"
+          fi
+          echo "services=$S" >> "$GITHUB_OUTPUT"
+          echo "Services to deploy: $S"
+
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.services != '[]' && needs.changes.outputs.services != ''
+    name: deploy (${{ matrix.service }})
+    runs-on: ubuntu-24.04-arm # native ARM64 build, same architecture as the Fargate tasks
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # a failed orders canary must not cancel the frontend deploy, and vice versa
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    env:
+      HAS_ROLE: ${{ secrets.AWS_ROLE_ARN != '' }}
+      PROJECT_NAME: ${{ vars.PROJECT_NAME }}
+      SERVICE: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Version = short git SHA
+        run: echo "VERSION=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Configure AWS credentials (OIDC role)
+        if: env.HAS_ROLE == 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-session-name: gh-deploy-${{ matrix.service }}-${{ github.run_id }}
+
+      - name: Configure AWS credentials (Learner Lab keys)
+        if: env.HAS_ROLE != 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Resolve the ECR repository (from SSM)
+        run: |
+          REPO="$(aws ssm get-parameter --name "/${PROJECT_NAME}/ecr/${SERVICE}" --query Parameter.Value --output text)"
+          echo "IMAGE=${REPO}:${VERSION}" >> "$GITHUB_ENV"
+          echo "REGISTRY=${REPO%%/*}" >> "$GITHUB_ENV"
+
+      - name: Build image
+        run: docker build --provenance=false --build-arg APP_VERSION="${VERSION}" -t "${IMAGE}" "services/${SERVICE}"
+
+      - name: Trivy scan (fail on fixable CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Push to ECR
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY}"
+          if aws ecr describe-images --repository-name "${PROJECT_NAME}/${SERVICE}" \
+               --image-ids imageTag="${VERSION}" >/dev/null 2>&1; then
+            echo "Tag ${VERSION} is already in ECR (tags are immutable), reusing it."
+          else
+            docker push "${IMAGE}"
+          fi
+
+      - name: Deploy (rolling)
+        if: matrix.service != 'orders'
+        run: scripts/deploy-rolling.sh "${SERVICE}" "${IMAGE}" "${VERSION}"
+
+      - name: Deploy (blue/green + canary)
+        if: matrix.service == 'orders'
+        run: scripts/deploy-bluegreen.sh "${IMAGE}" "${VERSION}"

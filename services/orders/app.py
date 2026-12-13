@@ -109,3 +109,5 @@ def create_app():
 
 
 app = create_app()
+log.info("orders service starting: version=%s color=%s sqs=%s", APP_VERSION, COLOR,
+         "on" if os.environ.get("QUEUE_URL") else "off")
