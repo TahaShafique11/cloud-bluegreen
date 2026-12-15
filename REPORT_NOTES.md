@@ -75,6 +75,16 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Pushing straight to main for the demo:** the owner can bypass branch protection (admins not enforced). Through a PR, the orders unit test `test_create_and_list_order` fails with the flag set, so the PR would be blocked. The demo deliberately shows the last line of defense when a bug gets past the earlier gates.
 - **Drift detection limit (Lab 10):** our SG rules are separate `aws_vpc_security_group_*_rule` resources, so `terraform plan` notices a managed rule being changed or deleted, but not a brand-new rule added by hand. Inline `ingress` blocks (which own the whole rule set) or AWS Config would catch those. We kept separate resources because inline and separate rules can't be mixed, and separate rules give clearer per-rule plans and Checkov findings.
 
+### App upgrade (5 services + DynamoDB)
+- **Two new services, each with a cloud reason:** products is the catalog; receipts reads what the Lambda wrote, so the event-driven flow (SQS -> Lambda -> S3, Week 7) is visible in the page.
+- **DynamoDB instead of memory:** data survives restarts and deploys, and the blue and green orders copies share one table, so a traffic switch no longer changes which orders a user sees. On-demand billing costs almost nothing here; a typical RDS instance bills by the hour. Trade-off: lists use a full table scan, which is fine for a demo but would need an index at scale.
+- **Blue and green share the data:** a new version must be able to read what the old one wrote, and the other way round, or a rollback breaks. Schema changes therefore have to be backward compatible.
+- **Prices are looked up on the server:** orders reads the product from the catalog and ignores any price the browser sends, so it can't be faked. Trade-off: orders reads the products table directly (read-only). Calling the products service instead would be cleaner ownership, but needs service-to-service networking that our "only from the ALB" security group rules out.
+- **Writer and reader are separate roles (Week 3):** the Lambda can only write receipts, the receipts service can only read them.
+- **Health checks don't touch the database:** otherwise a short DynamoDB problem would make ECS restart every healthy task.
+- **`X-Served-By` header on orders responses:** ties each status code to the copy that produced it. The Live system tab uses it to show the canary split and errors as they happen.
+- **Same code locally and in the cloud:** docker compose points boto3 at an emulator with `AWS_ENDPOINT_URL`, so there is no special local code path to go wrong.
+
 ## Lab-by-lab mapping
 _(filled in Phase 8)_
 

@@ -23,6 +23,17 @@ github_deploy_role_arn=arn:aws:iam::742912970381:role/cc-taha-github-deploy, rec
 AZs in new account: us-east-1a=use1-az1, us-east-1b=use1-az2 (both support Fargate). Lambda concurrency limit 10.
 git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 
+## App upgrade (agreed 2026-12-15, beyond the original brief)
+Replaces the brief's "3 services, in-memory data". Work is on the branch `five-services`.
+- [x] Step 1 - Local build (2026-12-15) - 5 services: frontend (new dark interface: Shop, Orders, Live system), users, products (new), orders (blue/green), receipts (new). Data in DynamoDB. docker compose runs everything with an AWS emulator (moto) and the real Lambda code; 48 tests pass (frontend 6, users 9, orders 20, products 5, receipts 8).
+- [ ] Step 2 - Terraform + pipelines (code only), then a PR:
+  - DynamoDB tables users/orders/products + a free DynamoDB gateway endpoint; catalog rows from services/products/catalog.json (`aws_dynamodb_table_item`)
+  - products and receipts: ECR repo, target group, ALB rule, ECS service, task role, SSM params, log group; env vars USERS_TABLE, ORDERS_TABLE, PRODUCTS_TABLE, BUCKET_NAME
+  - IAM: each service only its own table; orders also read-only GetItem on products; receipts GetObject on receipts/* + ListBucket (without ListBucket S3 answers 403, not 404, for a receipt that isn't written yet) + KMS decrypt
+  - deploy role, pr.yml matrix, deploy.yml filters, deploy-rolling.sh health paths, push-images.sh, required checks in branch protection
+  - loadtest.sh/.ps1 can use the new X-Served-By header (status and color from ONE request)
+- [ ] Step 3 - Rebuild AWS, deploy, screenshots. Do NOT merge to main while the stack is down: a push to main that touches services/** starts deploy.yml, which would fail.
+
 ## Open issues / things I must do by hand
 - NEXT SESSION (planned 2026-12-14): Phase 8 docs. The user also wants to change the frontend interface and add a database later (new work beyond the brief; decide the design first, then it goes through PR + deploy).
 - Screenshots still to take for Phases 3-7 that need the live stack (ECS, ALB rules, S3 receipt, shop page): need a rebuild (ECR apply -> push-images.sh, which re-uploads the images (slow upload) -> full apply; new ALB DNS; orders resets to blue 100). GitHub screenshots (Actions runs, PRs, logs) can be taken any time.

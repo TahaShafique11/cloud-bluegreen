@@ -21,8 +21,8 @@ def build_receipt(order):
     return {
         "receipt_for_order": order["id"],
         "user_id": order["user_id"],
-        "item": order["item"],
-        "quantity": order["quantity"],
+        "items": order["items"],
+        "total_cents": order["total_cents"],
         "ordered_at": order.get("created_at"),
         "served_by": order.get("served_by"),
         "receipt_created_at": datetime.now(timezone.utc).isoformat(),

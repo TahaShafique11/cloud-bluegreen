@@ -1,11 +1,21 @@
 import pytest
+from moto import mock_aws
 
-from app import create_app
+import db
+from app import USERS_TABLE, create_app
 
 
 @pytest.fixture
 def client():
-    return create_app().test_client()
+    with mock_aws():  # an in-process fake AWS, so the real DynamoDB code is what gets tested
+        db.client.cache_clear()
+        db.client().create_table(
+            TableName=USERS_TABLE,
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        yield create_app().test_client()
 
 
 def test_health(client):
@@ -49,3 +59,9 @@ def test_non_json_body_rejected(client):
 
 def test_unknown_user_404(client):
     assert client.get("/api/users/nope").status_code == 404
+
+
+def test_users_survive_a_restart(client):
+    user = client.post("/api/users", json={"name": "Ali", "email": "ali@example.com"}).get_json()
+    restarted = create_app().test_client()  # a new app instance, same table
+    assert restarted.get("/api/users").get_json() == [user]
