@@ -1,6 +1,7 @@
 # PR pipeline: the quality and security gate in front of main.
-# Branch protection requires all five checks below (exact names) before a PR can merge:
-#   test (frontend), test (users), test (orders), checkov, terraform-validate
+# Branch protection requires all seven checks below (exact names) before a PR can merge:
+#   test (frontend), test (users), test (products), test (orders), test (receipts),
+#   checkov, terraform-validate
 # Nothing here touches AWS: no credentials, read-only repo access.
 name: pr
 
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false # show every service's result, not just the first failure
       matrix:
-        service: [frontend, users, orders]
+        service: [frontend, users, products, orders, receipts]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}

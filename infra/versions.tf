@@ -1,6 +1,6 @@
 # Lab 10 (Terraform): all infrastructure is code. State lives in S3 (see backend.hcl.example).
 terraform {
-  required_version = ">= 1.10" # needed for the S3 backend's native lockfile (use_lockfile)
+  required_version = ">= 1.11" # 1.10: S3 lockfile (use_lockfile); 1.11: write-only arguments (secrets.tf)
 
   required_providers {
     aws = {
@@ -10,6 +10,10 @@ terraform {
     archive = {
       source  = "hashicorp/archive"
       version = "~> 2.8"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.9"
     }
   }
 

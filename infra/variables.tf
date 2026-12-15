@@ -46,6 +46,36 @@ variable "lab_role_arn" {
   default     = ""
 }
 
+variable "admin_username" {
+  description = "Username of the shop's one admin. Set it in terraform.tfvars (gitignored). Never saved to the state."
+  type        = string
+  ephemeral   = true
+  sensitive   = true
+
+  validation {
+    condition     = length(var.admin_username) >= 3
+    error_message = "admin_username must have at least 3 characters."
+  }
+}
+
+variable "admin_password" {
+  description = "Password of the shop's one admin. Set it in terraform.tfvars (gitignored). Never saved to the state."
+  type        = string
+  ephemeral   = true
+  sensitive   = true
+
+  validation {
+    condition     = length(var.admin_password) >= 8
+    error_message = "admin_password must have at least 8 characters."
+  }
+}
+
+variable "login_secrets_version" {
+  description = "Terraform can't see changes to write-only values. After changing the admin login, raise this by 1, apply, and restart the services. It also renews the session key, which logs everyone out."
+  type        = number
+  default     = 1
+}
+
 variable "availability_zones" {
   description = "Exactly two AZ names. Defaults are us-east-1a/b (use1-az1/az2 in this account), both of which support Fargate. Change these if you change region."
   type        = list(string)
@@ -70,7 +100,7 @@ variable "image_tag" {
 }
 
 variable "desired_count" {
-  description = "Tasks per ECS service. 1 because the demo keeps data in memory (more tasks would each have their own copy)."
+  description = "Tasks per ECS service. 1 keeps the demo cheap; the data is in DynamoDB, so more tasks would work too."
   type        = number
   default     = 1
 }

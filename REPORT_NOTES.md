@@ -10,7 +10,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Per-service health endpoints (Week 6/9 ALB/HA):** `/health`, `/api/users/health`, `/api/orders/health` return `status`, `service`, `version` and `color`, so the same endpoint serves the ALB health check, the pipeline smoke test and the "which copy answered" demo box.
 - **Version baked into the image (Week 8):** `APP_VERSION` is a Docker build arg (the git SHA), so the image itself is the versioned artifact; `COLOR` comes from the task definition so one image can run as either blue or green.
 - **Hardened Dockerfiles (Week 8 / security):** `python:3.12-slim`, `apt-get upgrade` for OS fixes, pinned Python packages, non-root user (uid 10001), `HEALTHCHECK` via Python `urllib` (no curl installed = smaller attack surface). `APP_VERSION` is declared late so a new SHA does not rebuild the apt/pip layers.
-- **One gunicorn worker, 4 threads:** the demo stores data in memory, so a single process per task keeps every request seeing the same data. Trade-off: in-memory data is lost on restart and is not shared between tasks; production would use a database (e.g. DynamoDB/RDS).
+- **One gunicorn worker, 4 threads:** enough for a demo on 0.25 vCPU, and cheap. The services keep nothing in memory (data is in DynamoDB), so more workers or more tasks would work without code changes.
 - **SQS only when `QUEUE_URL` is set (Week 7):** orders publishes each new order to SQS in the cloud and just logs locally, so the same image runs in both places with no code change; boto3 is imported lazily and gets credentials from the task role (no keys in the container).
 - **`DEMO_BREAK_ORDERS` demo switch:** breaks only `GET /api/orders` and leaves `/api/orders/health` at 200, proving that health checks alone are not enough and that the canary stage (real-traffic probes + CloudWatch 5xx) is what catches a bad release.
 - **Local nginx "ALB":** `docker-compose.yml` runs nginx on :8080 with the same path rules and the same `X-Target: blue|green` header routing as the real ALB, plus two orders copies (blue/green) from one image, so routing can be tested for free before touching AWS.
@@ -42,7 +42,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **SSM Parameter Store hand-off:** Terraform writes cluster/service names, rule and target group ARNs, ALB suffix/DNS and ECR URLs under `/<project>/`; the pipeline only reads them, so CI never needs Terraform state or apply rights.
 - **S3 backend with `use_lockfile = true` (Lab 10):** state is stored remotely, versioned and encrypted; Terraform ≥ 1.10 locks it with a lock file in S3, so no DynamoDB table is needed. `bootstrap-state.sh` creates the bucket once (chicken-and-egg: Terraform cannot store its state in a bucket it has not created yet).
 - **`project_name` validated to ≤ 15 characters:** ALB and target group names are limited to 32 characters (`cc-taha-orders-green` = 20).
-- **`desired_count = 1` per service:** because data is in memory, two tasks would each have their own copy. The subnets still span 2 AZs, so the design is HA-ready once a real database is added.
+- **`desired_count = 1` per service:** to keep the demo cheap. The data is in DynamoDB and the subnets span 2 AZs, so raising it to 2 gives real high availability (Week 6/9) with no code change.
 
 ### Phase 4 (GitHub + OIDC)
 - **OIDC instead of access keys (Week 3):** GitHub Actions gets a short-lived token from GitHub, AWS STS checks it against the OIDC provider and the role's trust policy, and returns 1-hour credentials. Nothing secret is stored in GitHub: `AWS_ROLE_ARN` is only an identifier and is useless outside this repo's `main` branch.
@@ -52,7 +52,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Actions pinned to release tags:** e.g. `aws-actions/configure-aws-credentials@v6.3.2`, so a new major version cannot change pipeline behaviour unexpectedly (a full commit SHA would be stricter still).
 
 ### Phase 5 (PR pipeline)
-- **Three independent jobs, all required by branch protection:** `test` (matrix over the 3 services, pytest on Python 3.12), `checkov` (IaC security scan of `infra/`, `soft_fail: false`) and `terraform-validate` (`fmt -check`, `init -backend=false`, `validate`). A PR can only merge when all five checks are green.
+- **Three independent jobs, all required by branch protection:** `test` (matrix over the 5 services, pytest on Python 3.12), `checkov` (IaC security scan of `infra/`, `soft_fail: false`) and `terraform-validate` (`fmt -check`, `init -backend=false`, `validate`). A PR can only merge when all seven checks are green.
 - **Shift-left security (Week 3 / Lab 10):** an insecure change is caught at review time, before anything reaches AWS. Demo: PR #2 added SSH (port 22) from 0.0.0.0/0 to the services SG; Checkov failed it with CKV_AWS_24 and GitHub marked the PR `BLOCKED`. It was closed without merging. PR #1 (the pipeline itself) passed all five checks and merged cleanly.
 - **The PR pipeline has no cloud credentials:** `permissions: contents: read`, no AWS login, `terraform init -backend=false`. A malicious PR cannot reach AWS or the state file. Only `deploy.yml` on `main` can assume the deploy role (OIDC trust is `main`-only).
 - **Checkov version pinned to match local (3.4.15):** `checkov-action@v12.3151.0`. Unpinned, a new Checkov release could add rules and suddenly fail unrelated PRs (this happened locally with CKV_AWS_394 in Phase 2); upgrading is a deliberate change.
@@ -90,6 +90,17 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **Stock can't be oversold:** saving the order and lowering the stock is one DynamoDB transaction with the condition "stock >= quantity". Tested with 12 simultaneous orders for 4 plants through both copies: exactly 4 succeeded. Trade-off: the admin sets an absolute number, so a sale made while the admin is typing is overwritten.
 - **Known limits of the login:** plain HTTP on the load balancer means passwords travel unencrypted (production: HTTPS + ACM and `Secure` cookies), and there is no limit on login attempts (production: WAF rate rule or Cognito).
 - **Same code locally and in the cloud:** docker compose points boto3 at an emulator with `AWS_ENDPOINT_URL`, so there is no special local code path to go wrong.
+
+Infrastructure and pipeline for the upgrade:
+- **Login secrets never reach the Terraform state (Lab 10):** normally every value Terraform sets is saved in the state as plain text. `ephemeral` values plus the write-only `value_wo` argument send them to SSM without storing them, so reading the state bucket doesn't reveal the admin password. Needs Terraform 1.11.
+- **ECS injects the secrets at task start (Week 8):** the task definition holds only the parameter's ARN, not its value, so `describe-task-definition` shows nothing secret.
+- **Secrets live outside the pipeline's path (Week 3):** the deploy role may read `/<project>/*`; the secrets are under `/<project>-secrets/*`. Honest limit: the pipeline can register task definitions and pass the execution role, so someone who controls `main` could still start a container that receives them. Branch protection is what guards that.
+- **One role per service, checked against the code (Week 3):** users can add but not change accounts, products can change stock but not add or delete products, orders can read products and take stock, receipts is read-only. No service can delete anything.
+- **`s3:ListBucket` for the receipts service:** without it S3 answers 403 instead of 404 for a missing file, and the page couldn't tell "not written yet" from "not allowed".
+- **DynamoDB gateway endpoint (Week 5):** database traffic stays inside AWS instead of going through the NAT, it's free, and its policy only lets our three tables through.
+- **`ignore_changes = [item]` on the catalog rows (Lab 10 drift):** orders change the stock, so without this the next `terraform apply` would refill the shop. Trade-off: a price changed in `catalog.json` isn't applied to an existing table either.
+- **Canary probes log in as a throwaway customer:** the orders list now needs a login. Signing up a new customer for each run means no stored password and no admin rights in the pipeline. Trade-off: each deploy leaves one "Deploy check" customer behind.
+- **The canary log names the copy behind each answer:** for example `49 x blue 200, 1 x green 500`, from the `X-Served-By` header, so the log itself proves which version failed.
 
 ## Lab-by-lab mapping
 _(filled in Phase 8)_

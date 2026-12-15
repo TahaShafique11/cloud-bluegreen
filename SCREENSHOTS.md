@@ -3,7 +3,7 @@
 _Evidence to capture for the report. Items are added per phase and marked done in Phase 8._
 
 ## Phase 1 (local, optional)
-- [ ] `pytest` output for the three services (all green)
+- [ ] `pytest` output for the five services (all green)
 - [ ] `docker compose ps` showing all containers healthy
 - [ ] The shop page at http://localhost:8080 with a user, an order and the "orders blue" box
 
@@ -23,7 +23,7 @@ _Evidence to capture for the report. Items are added per phase and marked done i
 - [ ] Security groups: services-sg inbound = port 8000 from alb-sg only
 - [ ] S3: receipts bucket with `receipts/<order-id>.json`, + Permissions tab showing Block Public Access on
 - [ ] Lambda cc-taha-notify > Monitor: invocations graph (SQS trigger)
-- [ ] IAM > Roles: cc-taha-task-orders policy (only sqs:SendMessage + KMS), cc-taha-task-users (no policies)
+- [ ] IAM > Roles: cc-taha-task-orders policy (its own table, products stock, sqs:SendMessage, KMS), cc-taha-task-receipts (read-only), cc-taha-task-frontend (no policies)
 - [ ] Systems Manager > Parameter Store: the /cc-taha/... parameters
 
 ## Phase 4 (GitHub + OIDC)

@@ -85,6 +85,37 @@ resource "aws_route_table_association" "private" {
   route_table_id = aws_route_table.private.id
 }
 
+# Traffic to DynamoDB stays inside AWS instead of going through the NAT Gateway. Gateway endpoints are
+# free. The policy is a second lock besides IAM: through this door, only our own tables are reachable.
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${local.region}.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+  policy            = data.aws_iam_policy_document.dynamodb_endpoint.json
+
+  tags = { Name = "${local.name}-dynamodb-endpoint" }
+}
+
+data "aws_iam_policy_document" "dynamodb_endpoint" {
+  statement {
+    sid       = "OurTablesOnly"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
+    resources = [for t in aws_dynamodb_table.this : t.arn]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+}
+
 # Lock down the VPC's default security group (no rules) so nothing can use it by accident.
 resource "aws_default_security_group" "default" {
   vpc_id = aws_vpc.main.id

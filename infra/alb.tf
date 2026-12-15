@@ -5,6 +5,8 @@
 #   priority 11  /api/orders* + header X-Target: green -> orders-green  (test rule)
 #   priority 20  /api/orders*                          -> weighted: blue 100 / green 0
 #   priority 30  /api/users*                           -> users
+#   priority 40  /api/products*                        -> products
+#   priority 50  /api/receipts*                        -> receipts
 #   default                                            -> frontend
 
 resource "aws_lb" "main" {
@@ -26,6 +28,8 @@ locals {
   target_groups = {
     frontend     = "/health"
     users        = "/api/users/health"
+    products     = "/api/products/health"
+    receipts     = "/api/receipts/health"
     orders-blue  = "/api/orders/health"
     orders-green = "/api/orders/health"
   }
@@ -131,18 +135,21 @@ resource "aws_lb_listener_rule" "orders_weighted" {
   }
 }
 
-resource "aws_lb_listener_rule" "users" {
+# Services with one copy: a plain path rule each.
+resource "aws_lb_listener_rule" "service" {
+  for_each = { users = 30, products = 40, receipts = 50 }
+
   listener_arn = aws_lb_listener.http.arn
-  priority     = 30
+  priority     = each.value
 
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.this["users"].arn
+    target_group_arn = aws_lb_target_group.this[each.key].arn
   }
 
   condition {
     path_pattern {
-      values = ["/api/users*"]
+      values = ["/api/${each.key}*"]
     }
   }
 }

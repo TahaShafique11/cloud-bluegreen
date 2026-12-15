@@ -15,3 +15,7 @@ image_tag = "initial"
 #   gh api repos/<owner>/<repo>/actions/oidc/customization/sub
 # Leave empty for the classic "repo:<owner>/<repo>" format.
 github_oidc_subject_prefix = ""
+
+# The shop's admin login. Real values belong in terraform.tfvars only, never in this example.
+admin_username = "choose-a-name"
+admin_password = "choose-a-password"

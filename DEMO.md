@@ -50,7 +50,7 @@ gh pr create --fill
 gh pr checks --watch
 ```
 
-**The audience sees:** `checkov` **fails** with `CKV_AWS_24` ("Ensure no security groups allow ingress from 0.0.0.0:0 to port 22"); the other 4 checks pass; the PR page says **Merging is blocked**. Nothing reached AWS.
+**The audience sees:** `checkov` **fails** with `CKV_AWS_24` ("Ensure no security groups allow ingress from 0.0.0.0:0 to port 22"); the other 6 checks pass; the PR page says **Merging is blocked**. Nothing reached AWS.
 
 Clean up:
 ```bash
@@ -68,7 +68,9 @@ git switch main && git branch -D demo-insecure-ssh
 ```bash
 scripts/loadtest.sh
 ```
-It prints one line about every 2 s: the status of `GET /api/orders`, then which copy answered a health call.
+It signs up a test customer, then prints one line about every second: the status of `GET /api/orders` and which copy answered that same request.
+
+**Second browser tab:** log in to the shop as **admin** and open **Live system**. It shows the same thing as a picture: the blue/green split and errors in red.
 
 **Terminal 2:**
 ```bash
@@ -84,8 +86,8 @@ git push origin main
 1. Build, Trivy and push pass (about 3 min).
 2. `Current weights: ... LIVE=<live>, IDLE=<idle>` and the new version deployed to the **idle** copy only (2 to 3 min). The load test stays all `200`, with the live color.
 3. `Smoke test passed on <idle> (X-Target header)`: health is fine, so the broken release gets through.
-4. `Traffic now: <idle> 10% / <live> 90%`: the load test shows a few red `!! 500` lines, and a few health lines from the idle color.
-5. After about 1 min: `Probes: 50 x GET /api/orders -> N non-2xx`, then **`ROLLBACK`** and `Rolled back. <live> is LIVE (100%)`. The job turns red.
+4. `Traffic now: <idle> 10% / <live> 90%`: the load test shows a few red `!! 500` lines, always next to the idle color, and the Live system tab shows red blocks while the idle copy still says "Healthy".
+5. After about 1 min: `Probes: 50 x GET /api/orders -> N non-2xx (45 x blue 200, 5 x green 500)`, then **`ROLLBACK`** and `Rolled back. <live> is LIVE (100%)`. The job turns red.
 6. The load test is back to all `200` from the old color/version. Stop it with Ctrl+C to show the summary (a handful of errors out of a few hundred).
 
 **Say:** "Only about 10% of requests, for about a minute, saw the bug. Rolling back is just flipping the ALB weights back, so it's instant. The broken copy stays idle with no traffic."
@@ -108,7 +110,7 @@ git push origin main
 **The audience sees:**
 1. The new version deployed to the same idle copy (the one that was broken), and the smoke test passes.
 2. `Traffic now: 10%` -> `Probes ... 0 non-2xx` -> `CloudWatch ... 0` -> `Step 10% OK`, then 50%, then 100%.
-3. In the load test, the health column changes color and version: first a few lines with the new color and SHA, then about half, then all of them. No red lines.
+3. In the load test, the "answered by" column changes color and version: first a few lines with the new color and SHA, then about half, then all of them. No red lines.
 4. The end of the log: **`<idle> is now LIVE (version <sha>). <live> is standby.`**
 
 Check it from the terminal:
@@ -145,6 +147,8 @@ aws ec2 describe-network-interfaces --filters Name=group-name,Values=cc-taha-ser
 ---
 
 ## Rehearsal results (Phase 7, 2026-12-13, times PKT)
+
+_These runs are from the earlier 3-service version. The 5-service version was rehearsed locally only (2026-12-15: real canary script, stand-in for AWS: the broken release rolled back at 10%, the good one went 10 -> 50 -> 100). Rehearse again on AWS after the rebuild._
 
 Start: green live (`c2eaaf1`), blue standby. `loadtest.sh` ran the whole time: **381 requests, 379 OK, 2 errors.**
 

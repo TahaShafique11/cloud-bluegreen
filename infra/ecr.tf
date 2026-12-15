@@ -3,7 +3,7 @@
 # images exist before the ECS services start.
 
 locals {
-  repositories = toset(["frontend", "users", "orders"])
+  repositories = toset(["frontend", "users", "products", "orders", "receipts"])
 }
 
 resource "aws_ecr_repository" "this" {

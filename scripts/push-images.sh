@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# First manual push (Phase 3): build all three images for linux/arm64 (Fargate Graviton)
+# First manual push (Phase 3): build all five images for linux/arm64 (Fargate Graviton)
 # and push them to ECR with tag TAG (default "initial"). After this, the pipeline pushes
 # images tagged with the short git SHA.
 #
@@ -10,6 +10,7 @@ set -euo pipefail
 PROJECT_NAME="${PROJECT_NAME:?set PROJECT_NAME, e.g. cc-taha}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 TAG="${TAG:-initial}"
+SERVICES=(frontend users products orders receipts)
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
@@ -19,7 +20,7 @@ echo "Logging in to ${REGISTRY} (short-lived token, no stored keys)..."
 aws ecr get-login-password --region "${AWS_REGION}" \
   | docker login --username AWS --password-stdin "${REGISTRY}"
 
-for svc in frontend users orders; do
+for svc in "${SERVICES[@]}"; do
   repo_name="${PROJECT_NAME}/${svc}"
   image="${REGISTRY}/${repo_name}:${TAG}"
 
@@ -42,7 +43,7 @@ for svc in frontend users orders; do
 done
 
 echo "Done. Images in ECR:"
-for svc in frontend users orders; do
+for svc in "${SERVICES[@]}"; do
   # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell substitution
   aws ecr describe-images --region "${AWS_REGION}" --repository-name "${PROJECT_NAME}/${svc}" \
     --query 'imageDetails[].[repositoryName, join(`,`, imageTags || `[]`), imageSizeInBytes]' --output text
