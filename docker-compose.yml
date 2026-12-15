@@ -4,6 +4,7 @@
 #   notify      runs the real Lambda handler on each queued order (the SQS trigger does this on AWS)
 # Two copies of orders (blue/green) run from the same image and share one table, like on AWS.
 # read_only: true mirrors readonlyRootFilesystem in the ECS task definitions.
+# The admin login and the session key come from .env (private, never committed): copy .env.example.
 # If you rebuild only some services, run `docker compose restart alb` (nginx caches container IPs).
 
 x-aws-env: &aws-env             # fake credentials: the emulator accepts anything
@@ -11,6 +12,7 @@ x-aws-env: &aws-env             # fake credentials: the emulator accepts anythin
   AWS_ACCESS_KEY_ID: local
   AWS_SECRET_ACCESS_KEY: local
   AWS_DEFAULT_REGION: us-east-1
+  SESSION_SECRET: ${SESSION_SECRET:?copy .env.example to .env and fill it in}
 x-orders-env: &orders-env
   <<: *aws-env
   QUEUE_URL: http://aws-local:5000/123456789012/orders
@@ -32,7 +34,10 @@ services:
     build:
       context: ./services/users
       args: { APP_VERSION: local }
-    environment: *aws-env
+    environment:
+      <<: *aws-env
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?copy .env.example to .env and fill it in}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?copy .env.example to .env and fill it in}
     depends_on: *needs-aws
 
   products:

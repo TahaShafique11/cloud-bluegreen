@@ -9,17 +9,37 @@
   <link rel="stylesheet" href="/static/style.css?v={{ version }}">
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="#shop"><img src="/static/img/icon.svg?v={{ version }}" alt="" width="28" height="28">Bluegreen Shop</a>
-    <nav aria-label="Main">
-      <a href="#shop" data-tab="shop">Shop</a>
-      <a href="#orders" data-tab="orders">Orders</a>
-      <a href="#system" data-tab="system">Live system</a>
-    </nav>
+  <header id="top" class="top" hidden>
+    <a class="brand" href="#"><img src="/static/img/icon.svg?v={{ version }}" alt="" width="28" height="28">Bluegreen Shop</a>
+    <nav id="nav" aria-label="Main"></nav>
+    <div class="account"><span id="who" class="muted"></span><button id="logout" type="button" class="quiet">Log out</button></div>
   </header>
 
   <main>
-    <section id="shop" class="tab with-side">
+    <p id="boot-msg" class="msg" role="alert"></p>
+
+    <section id="login" class="login" hidden>
+      <div id="wall" class="wall" aria-hidden="true"></div>
+      <div class="login-side">
+        <p class="brand"><img src="/static/img/icon.svg?v={{ version }}" alt="" width="28" height="28">Bluegreen Shop</p>
+        <h1 id="login-title">Log in</h1>
+        <form id="login-form" novalidate>
+          <div id="name-field">
+            <label for="login-name">Name</label>
+            <input id="login-name" autocomplete="name" maxlength="100">
+          </div>
+          <label id="login-id-label" for="login-id">Email</label>
+          <input id="login-id" maxlength="254" autocapitalize="none" spellcheck="false">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" maxlength="128">
+          <p id="login-msg" class="msg" role="alert"></p>
+          <button id="login-submit" type="submit" class="main">Log in</button>
+        </form>
+        <p id="login-links" class="login-links"></p>
+      </div>
+    </section>
+
+    <section id="shop" class="tab with-side" hidden>
       <div>
         <div class="head">
           <h1>Shop</h1>
@@ -33,11 +53,6 @@
         <ul id="cart-lines"></ul>
         <p id="cart-empty" class="muted">Add a product to start an order.</p>
         <div class="total"><span>Total</span><strong id="cart-total">$0.00</strong></div>
-        <label for="customer">Customer</label>
-        <div class="customer-row">
-          <select id="customer"></select>
-          <button id="new-customer" type="button" class="quiet">New</button>
-        </div>
         <button id="place-order" type="button" class="main">Place order</button>
         <p id="cart-msg" class="msg" role="alert"></p>
       </aside>
@@ -46,13 +61,27 @@
     <section id="orders" class="tab with-side" hidden>
       <div>
         <div class="head">
-          <h1>Orders</h1>
+          <div><h1 id="orders-title">Orders</h1><p id="orders-sum" class="muted"></p></div>
           <button id="orders-refresh" type="button" class="quiet">Refresh</button>
         </div>
         <p id="orders-msg" class="msg" role="alert"></p>
         <div id="order-list" class="order-list"></div>
       </div>
       <aside id="tracker" class="panel" aria-label="Order progress" aria-live="polite"></aside>
+    </section>
+
+    <section id="stock" class="tab" hidden>
+      <div class="head">
+        <div><h1>Stock</h1><p id="stock-sum" class="muted"></p></div>
+      </div>
+      <p id="stock-msg" class="msg" role="alert"></p>
+      <ul id="stock-list" class="rows"></ul>
+    </section>
+
+    <section id="customers" class="tab" hidden>
+      <div class="head"><h1>Customers</h1></div>
+      <p id="customers-msg" class="msg" role="alert"></p>
+      <ul id="customer-list" class="rows"></ul>
     </section>
 
     <section id="system" class="tab" hidden>
@@ -79,21 +108,6 @@
   </main>
 
   <footer>Frontend version {{ version }}</footer>
-
-  <dialog id="customer-dialog" aria-labelledby="customer-title">
-    <form id="customer-form" novalidate>
-      <h2 id="customer-title">New customer</h2>
-      <label for="customer-name">Name</label>
-      <input id="customer-name" autocomplete="name" maxlength="100">
-      <label for="customer-email">Email</label>
-      <input id="customer-email" type="email" autocomplete="email" maxlength="254">
-      <p id="customer-msg" class="msg" role="alert"></p>
-      <div class="actions">
-        <button type="button" class="quiet" data-close>Cancel</button>
-        <button type="submit" class="main">Save customer</button>
-      </div>
-    </form>
-  </dialog>
 
   <dialog id="receipt-dialog" class="receipt" aria-labelledby="receipt-title">
     <h2 id="receipt-title">Receipt</h2>

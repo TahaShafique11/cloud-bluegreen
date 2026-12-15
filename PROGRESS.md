@@ -26,10 +26,14 @@ git author (repo-local)=taha <TahaShafique11@users.noreply.github.com>
 ## App upgrade (agreed 2026-12-15, beyond the original brief)
 Replaces the brief's "3 services, in-memory data". Work is on the branch `five-services`.
 - [x] Step 1 - Local build (2026-12-15) - 5 services: frontend (new dark interface: Shop, Orders, Live system), users, products (new), orders (blue/green), receipts (new). Data in DynamoDB. docker compose runs everything with an AWS emulator (moto) and the real Lambda code; 48 tests pass (frontend 6, users 9, orders 20, products 5, receipts 8).
+- [x] Step 1b - Logins and stock (2026-12-15) - customer sign-up/login, one fixed admin login, customers see only their own orders and receipts, admin panel (Orders, Stock, Customers, Live system), products sell out. 69 tests pass (frontend 6, users 16, orders 25, products 13, receipts 9). Admin login and session key are in `.env` (gitignored; see `.env.example`).
 - [ ] Step 2 - Terraform + pipelines (code only), then a PR:
+  - Login secrets: ADMIN_USERNAME, ADMIN_PASSWORD (users only) and SESSION_SECRET (users, orders, products, receipts) as SSM SecureStrings passed to ECS as `secrets`. Put them OUTSIDE `/<project>/*`, because the GitHub deploy role can read everything under that path
+  - Canary probes, smoke test and load test call GET /api/orders, which now needs a login (401 without). The scripts must sign up a throwaway customer first and send its cookie, otherwise every deploy rolls back
+  - Catalog rows in Terraform need `ignore_changes = [item]`: the app changes the stock, and an apply would reset it
   - DynamoDB tables users/orders/products + a free DynamoDB gateway endpoint; catalog rows from services/products/catalog.json (`aws_dynamodb_table_item`)
   - products and receipts: ECR repo, target group, ALB rule, ECS service, task role, SSM params, log group; env vars USERS_TABLE, ORDERS_TABLE, PRODUCTS_TABLE, BUCKET_NAME
-  - IAM: each service only its own table; orders also read-only GetItem on products; receipts GetObject on receipts/* + ListBucket (without ListBucket S3 answers 403, not 404, for a receipt that isn't written yet) + KMS decrypt
+  - IAM: each service only its own table; orders also GetItem + UpdateItem on products (it takes stock); receipts GetObject on receipts/* + ListBucket (without ListBucket S3 answers 403, not 404, for a receipt that isn't written yet) + KMS decrypt
   - deploy role, pr.yml matrix, deploy.yml filters, deploy-rolling.sh health paths, push-images.sh, required checks in branch protection
   - loadtest.sh/.ps1 can use the new X-Served-By header (status and color from ONE request)
 - [ ] Step 3 - Rebuild AWS, deploy, screenshots. Do NOT merge to main while the stack is down: a push to main that touches services/** starts deploy.yml, which would fail.

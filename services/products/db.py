@@ -34,16 +34,20 @@ def _from_item(item):
     return {k: _plain(_deserialize(v)) for k, v in item.items()}
 
 
+def to_item(record):
+    return {k: _serialize(v) for k, v in record.items()}
+
+
 def put(table, record):
-    client().put_item(TableName=table, Item={k: _serialize(v) for k, v in record.items()})
+    client().put_item(TableName=table, Item=to_item(record))
 
 
 def get(table, record_id):
-    item = client().get_item(TableName=table, Key={"id": {"S": record_id}}).get("Item")
+    item = client().get_item(TableName=table, Key={"id": {"S": record_id}}, ConsistentRead=True).get("Item")
     return _from_item(item) if item else None
 
 
 def list_all(table):
     """Scan the whole table. Fine for a demo; a big table would need a query on an index."""
-    pages = client().get_paginator("scan").paginate(TableName=table)
+    pages = client().get_paginator("scan").paginate(TableName=table, ConsistentRead=True)
     return [_from_item(item) for page in pages for item in page["Items"]]

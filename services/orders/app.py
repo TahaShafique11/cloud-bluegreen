@@ -1,26 +1,29 @@
 """Orders service: place and list orders. Orders are stored in DynamoDB (one table shared by the
-blue and green copies) and each new order is sent to SQS, where a Lambda writes its receipt to S3."""
+blue and green copies) and each new order is sent to SQS, where a Lambda writes its receipt to S3.
+
+Customers only ever see their own orders; the admin sees all of them."""
 import json
 import logging
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
 
 import boto3
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
 
+import auth
 import db
 
 SERVICE = "orders"
 APP_VERSION = os.environ.get("APP_VERSION", "dev")  # baked in at build time (git SHA)
 COLOR = os.environ.get("COLOR", "n/a")              # blue / green, set by the ECS task definition
 ORDERS_TABLE = os.environ.get("ORDERS_TABLE", "orders")
-PRODUCTS_TABLE = os.environ.get("PRODUCTS_TABLE", "products")  # read-only: names and prices
+PRODUCTS_TABLE = os.environ.get("PRODUCTS_TABLE", "products")  # names, prices and stock
 
 MAX_LINES = 20
 MAX_QUANTITY = 99
-LIST_LIMIT = 50
 
 # Demo switch for the rollback demo. When True, GET /api/orders returns 500 while
 # /api/orders/health still returns 200, so the deploy and smoke test pass but the canary catches it.
@@ -55,20 +58,19 @@ def _is_positive_int(value):
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def can_see(order):
+    return g.user["role"] == "admin" or order["user_id"] == g.user["id"]
+
+
 def validate(data):
     """Return a list of problems with the request body (empty if it is valid)."""
-    errors = []
-    user_id = data.get("user_id")
-    if not isinstance(user_id, str) or not user_id.strip():
-        errors.append("user_id is required")
-
     items = data.get("items")
     if not isinstance(items, list) or not items:
-        return errors + ["items must be a non-empty list"]
+        return ["items must be a non-empty list"]
     if len(items) > MAX_LINES:
-        return errors + [f"an order can have at most {MAX_LINES} different items"]
+        return [f"an order can have at most {MAX_LINES} different items"]
 
-    seen = set()
+    errors, seen = [], set()
     for item in items:
         product_id = item.get("product_id") if isinstance(item, dict) else None
         if not isinstance(product_id, str) or not product_id.strip():
@@ -80,6 +82,41 @@ def validate(data):
         if not _is_positive_int(item.get("quantity")) or item["quantity"] > MAX_QUANTITY:
             errors.append(f"quantity must be a whole number from 1 to {MAX_QUANTITY}")
     return errors
+
+
+def stock_problems(lines):
+    """Compare the order with the stock right now and explain what is short."""
+    problems = []
+    for line in lines:
+        left = (db.get(PRODUCTS_TABLE, line["product_id"]) or {}).get("stock", 0)
+        if left <= 0:
+            problems.append(f"{line['name']} is sold out")
+        elif left < line["quantity"]:
+            problems.append(f"only {left} left of {line['name']}")
+    return problems
+
+
+def save_order_and_take_stock(order):
+    """One DynamoDB transaction: every product has enough stock and the order is saved, or nothing
+    changes at all. Two customers can therefore never both buy the last one. Returns True if saved."""
+    take = [{"Update": {
+        "TableName": PRODUCTS_TABLE,
+        "Key": {"id": {"S": line["product_id"]}},
+        "UpdateExpression": "SET stock = stock - :q",
+        "ConditionExpression": "stock >= :q",
+        "ExpressionAttributeValues": {":q": {"N": str(line["quantity"])}},
+    }} for line in order["items"]]
+    save = {"Put": {"TableName": ORDERS_TABLE, "Item": db.to_item(order)}}
+    for attempt in range(4):
+        try:
+            db.client().transact_write_items(TransactItems=[*take, save])
+            return True
+        except db.client().exceptions.TransactionCanceledException as err:
+            reasons = {r.get("Code") for r in err.response.get("CancellationReasons", [])}
+            if "TransactionConflict" not in reasons or "ConditionalCheckFailed" in reasons:
+                return False  # not enough stock
+            time.sleep(0.05 * (attempt + 1))  # someone else was buying the same product: try again
+    return False
 
 
 def create_app():
@@ -97,13 +134,15 @@ def create_app():
         return jsonify(status="healthy", service=SERVICE, version=APP_VERSION, color=COLOR)
 
     @app.get("/api/orders")
+    @auth.login_required("customer", "admin")
     def list_orders():
         if DEMO_BREAK_ORDERS:
             return jsonify(error="orders listing is broken (DEMO_BREAK_ORDERS)"), 500
-        newest_first = sorted(db.list_all(ORDERS_TABLE), key=lambda o: o["created_at"], reverse=True)
-        return jsonify(newest_first[:LIST_LIMIT])
+        orders = [o for o in db.list_all(ORDERS_TABLE) if can_see(o)]
+        return jsonify(sorted(orders, key=lambda o: o["created_at"], reverse=True))
 
     @app.post("/api/orders")
+    @auth.login_required("customer")
     def create_order():
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
@@ -130,20 +169,24 @@ def create_app():
 
         order = {
             "id": uuid.uuid4().hex[:8],
-            "user_id": data["user_id"].strip(),
+            "user_id": g.user["id"],  # from the signed session, so nobody can order as someone else
+            "customer": g.user["name"],
             "items": lines,
             "total_cents": sum(line["price_cents"] * line["quantity"] for line in lines),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "served_by": {"version": APP_VERSION, "color": COLOR},
         }
-        db.put(ORDERS_TABLE, order)
+        if not save_order_and_take_stock(order):
+            problems = stock_problems(lines) or ["many people are ordering right now, try again"]
+            return jsonify(error="not enough stock", details=problems), 409
         queued = publish_order(order)
         return jsonify({**order, "receipt_queued": queued}), 201
 
     @app.get("/api/orders/<order_id>")
+    @auth.login_required("customer", "admin")
     def get_order(order_id):
         order = db.get(ORDERS_TABLE, order_id)
-        if order is None:
+        if order is None or not can_see(order):  # same answer, so IDs can't be probed
             return jsonify(error="order not found"), 404
         return jsonify(order)
 

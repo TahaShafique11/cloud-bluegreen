@@ -24,7 +24,7 @@ def test_index_page_renders(client):
     resp = client.get("/")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    for element_id in ("shop", "orders", "system", "place-order", "tracker", "split"):
+    for element_id in ("login", "shop", "orders", "stock", "customers", "system", "place-order", "tracker", "split"):
         assert f'id="{element_id}"' in html
 
 

@@ -1,5 +1,5 @@
 """Receipts service: reads the receipt files that the notify Lambda writes to S3. It can only read
-them; the Lambda can only write them."""
+them; the Lambda can only write them. Customers get their own receipts only."""
 import json
 import logging
 import os
@@ -8,7 +8,9 @@ from functools import lru_cache
 
 import boto3
 from botocore.exceptions import ClientError
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify
+
+import auth
 
 SERVICE = "receipts"
 APP_VERSION = os.environ.get("APP_VERSION", "dev")  # baked in at build time (git SHA)
@@ -34,6 +36,7 @@ def create_app():
         return jsonify(status="healthy", service=SERVICE, version=APP_VERSION, color=COLOR)
 
     @app.get("/api/receipts/<order_id>")
+    @auth.login_required("customer", "admin")
     def get_receipt(order_id):
         if not ORDER_ID.fullmatch(order_id):
             return jsonify(error="not a valid order ID"), 400
@@ -43,7 +46,10 @@ def create_app():
             if err.response["Error"]["Code"] == "NoSuchKey":
                 return jsonify(error="no receipt yet"), 404
             raise
-        return jsonify(json.loads(obj["Body"].read()))
+        receipt = json.loads(obj["Body"].read())
+        if g.user["role"] != "admin" and receipt["user_id"] != g.user["id"]:
+            return jsonify(error="no receipt yet"), 404  # same answer, so IDs can't be probed
+        return jsonify(receipt)
 
     return app
 

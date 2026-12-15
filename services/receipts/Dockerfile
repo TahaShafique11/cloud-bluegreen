@@ -18,7 +18,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && python -m pip uninstall -y setuptools pip
 
-COPY app.py .
+COPY app.py auth.py ./
 
 # APP_VERSION is baked in at build time (the pipeline passes the short git SHA).
 # Declared late so a new SHA does not invalidate the apt/pip layers above.
@@ -37,4 +37,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 # One worker is enough for a quarter vCPU; threads give concurrency.
 # Worker heartbeat files go to /dev/shm (tmpfs) so the root filesystem can be read-only on ECS.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/dev/shm", "--access-logfile", "-", "app:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/dev/shm", "--no-control-socket", "--access-logfile", "-", "app:app"]

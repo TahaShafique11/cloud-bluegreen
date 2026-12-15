@@ -21,6 +21,7 @@ def build_receipt(order):
     return {
         "receipt_for_order": order["id"],
         "user_id": order["user_id"],
+        "customer": order["customer"],
         "items": order["items"],
         "total_cents": order["total_cents"],
         "ordered_at": order.get("created_at"),

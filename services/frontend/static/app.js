@@ -24,6 +24,7 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await resp.json().catch(() => null);
+  if (resp.status === 401 && user) { sessionEnded(); throw new Error("your session ended"); }
   if (!resp.ok) {
     const reason = (data && (data.details ? data.details.join(", ") : data.error)) || `the server answered ${resp.status}`;
     throw Object.assign(new Error(reason), { status: resp.status });
@@ -37,10 +38,82 @@ const saved = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ } },
 };
 
+/* ---------------------------------------------------------------- login */
+// What each role sees. This only decides what is shown: the services check every request themselves.
+const TABS = {
+  customer: [["shop", "Shop"], ["orders", "My orders"]],
+  admin: [["orders", "Orders"], ["stock", "Stock"], ["customers", "Customers"], ["system", "Live system"]],
+};
+let user = null;  // { id, name, role } once logged in
+
+const MODES = {
+  login: { title: "Log in", path: "/api/users/login", id: "Email", button: "Log in", links: [["signup", "Create an account"], ["admin", "Admin login"]] },
+  signup: { title: "Create an account", path: "/api/users/signup", id: "Email", button: "Create account", links: [["login", "I already have an account"]] },
+  admin: { title: "Admin login", path: "/api/users/admin-login", id: "Username", button: "Log in", links: [["login", "Back to customer login"]] },
+};
+let mode = "login";
+
+function setMode(name) {
+  mode = name;
+  const m = MODES[mode];
+  $("login-title").textContent = m.title;
+  $("login-id-label").textContent = m.id;
+  $("login-id").type = mode === "admin" ? "text" : "email";
+  $("login-id").autocomplete = mode === "admin" ? "username" : "email";
+  $("login-password").autocomplete = mode === "signup" ? "new-password" : "current-password";
+  $("login-password").value = "";
+  $("name-field").hidden = mode !== "signup";
+  $("login-submit").textContent = m.button;
+  $("login-msg").textContent = "";
+  $("login-links").replaceChildren(...m.links.map(([to, text]) => el("button", {
+    type: "button", className: "link", textContent: text, onclick: () => { $("login-id").value = ""; setMode(to); },
+  })));
+  $(mode === "signup" ? "login-name" : "login-id").focus();
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = $("login-id").value;
+  const password = $("login-password").value;
+  const body = { login: { email: id, password }, admin: { username: id, password }, signup: { name: $("login-name").value, email: id, password } }[mode];
+  $("login-submit").disabled = true;
+  try {
+    await api("POST", MODES[mode].path, body);
+    location.replace("/");  // a fresh page, so nothing from an earlier user is left in memory
+  } catch (err) {
+    $("login-msg").textContent = `${err.message[0].toUpperCase()}${err.message.slice(1)}.`;
+    $("login-submit").disabled = false;
+  }
+});
+
+$("logout").addEventListener("click", async () => {
+  try {
+    await api("POST", "/api/users/logout");
+  } catch (err) {
+    $("boot-msg").textContent = `Couldn't log out: ${err.message}. Try again.`;
+    return;
+  }
+  saved.set("cart", {});
+  location.replace("/");
+});
+
+function sessionEnded() {
+  user = null;
+  location.replace("/?ended");
+}
+
+function showLogin() {
+  const pictures = ["backpack", "mug", "headphones", "plant", "lamp", "tshirt", "cap", "keyboard", "mug"];
+  $("wall").replaceChildren(...pictures.map((id) => el("img", { src: `/static/img/${id}.svg`, alt: "" })));
+  $("login").hidden = false;
+  setMode("login");
+  if (location.search === "?ended") $("login-msg").textContent = "Your session ended. Log in again.";
+}
+
 /* ---------------------------------------------------------------- shop */
 const MAX_QUANTITY = 99;
+const LOW_STOCK = 5;
 let products = [];
-let customers = [];
 let category = "All";
 let cart = saved.get("cart", {});  // { productId: quantity }
 
@@ -54,22 +127,41 @@ function renderProducts() {
   })));
 
   const shown = products.filter((p) => category === "All" || p.category === category);
-  $("products").replaceChildren(...shown.map((p) => el("article", { className: "product" },
+  $("products").replaceChildren(...shown.map((p) => el("article", { className: p.stock > 0 ? "product" : "product sold-out" },
     el("img", { src: `/static/img/${encodeURIComponent(p.id)}.svg`, alt: "", width: 200, height: 140 }),
     el("div", { className: "info" },
       el("h2", { textContent: p.name }),
       el("p", { className: "muted", textContent: p.description }),
       el("div", { className: "buy" },
-        el("span", { className: "price", textContent: money(p.price_cents) }),
-        el("button", { type: "button", textContent: "Add", "aria-label": `Add ${p.name}`, onclick: () => changeCart(p.id, 1) }))))));
+        el("div", {},
+          el("div", { className: "price", textContent: money(p.price_cents) }),
+          ...(p.stock > 0 && p.stock <= LOW_STOCK ? [el("div", { className: "low", textContent: `Only ${p.stock} left` })] : [])),
+        p.stock > 0
+          ? el("button", { type: "button", textContent: "Add", "aria-label": `Add ${p.name}`, onclick: () => changeCart(p.id, 1) })
+          : el("span", { className: "chip out", textContent: "Sold out" }))))));
 }
 
 function changeCart(id, by) {
-  const quantity = Math.min((cart[id] || 0) + by, MAX_QUANTITY);
+  const product = products.find((p) => p.id === id);
+  const wanted = (cart[id] || 0) + by;
+  const quantity = Math.min(wanted, product.stock, MAX_QUANTITY);
   if (quantity > 0) cart[id] = quantity; else delete cart[id];
   saved.set("cart", cart);
-  $("cart-msg").textContent = "";
+  $("cart-msg").textContent = wanted > product.stock ? `There are only ${product.stock} of ${product.name} in stock.` : "";
   renderCart();
+}
+
+// Someone else may have bought it since it was put in the cart.
+function fitCartToStock() {
+  let changed = false;
+  for (const p of products) {
+    if (!(cart[p.id] > p.stock)) continue;
+    changed = true;
+    if (p.stock > 0) cart[p.id] = p.stock; else delete cart[p.id];
+  }
+  if (!changed) return;
+  saved.set("cart", cart);
+  if (!$("cart-msg").textContent) $("cart-msg").textContent = "Your cart was lowered to what is still in stock.";
 }
 
 function renderCart() {
@@ -88,6 +180,7 @@ function renderCart() {
 async function loadProducts() {
   try {
     products = await api("GET", "/api/products");
+    fitCartToStock();
     renderProducts();
     renderCart();
   } catch (err) {
@@ -95,45 +188,14 @@ async function loadProducts() {
   }
 }
 
-async function loadCustomers(selectId = saved.get("customer", "")) {
-  try {
-    customers = await api("GET", "/api/users");
-  } catch (err) {
-    $("cart-msg").textContent = `Couldn't load the customers: ${err.message}.`;
-    return;
-  }
-  $("customer").replaceChildren(new Option(customers.length ? "Choose a customer" : "No customers yet", ""),
-    ...customers.map((c) => new Option(c.name, c.id)));
-  $("customer").value = customers.some((c) => c.id === selectId) ? selectId : "";
-}
-
-$("customer").addEventListener("change", () => saved.set("customer", $("customer").value));
-$("new-customer").addEventListener("click", () => $("customer-dialog").showModal());
-
-$("customer-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const user = await api("POST", "/api/users", { name: $("customer-name").value, email: $("customer-email").value });
-    saved.set("customer", user.id);
-    await loadCustomers(user.id);
-    event.target.reset();
-    $("customer-msg").textContent = "";
-    $("cart-msg").textContent = "";
-    $("customer-dialog").close();
-  } catch (err) {
-    $("customer-msg").textContent = `Couldn't save: ${err.message}.`;
-  }
-});
-
 $("place-order").addEventListener("click", async (event) => {
   const items = products.filter((p) => cart[p.id]).map((p) => ({ product_id: p.id, quantity: cart[p.id] }));
   if (!items.length) { $("cart-msg").textContent = "Add a product first."; return; }
-  if (!$("customer").value) { $("cart-msg").textContent = "Choose a customer, or add a new one."; return; }
 
   const button = event.target;
   button.disabled = true;  // one click, one order
   try {
-    const order = await api("POST", "/api/orders", { user_id: $("customer").value, items });
+    const order = await api("POST", "/api/orders", { items });
     cart = {};
     saved.set("cart", cart);
     $("cart-msg").textContent = "";
@@ -142,6 +204,7 @@ $("place-order").addEventListener("click", async (event) => {
     location.hash = "#orders";
   } catch (err) {
     $("cart-msg").textContent = `Couldn't place the order: ${err.message}.`;
+    if (err.status === 409) await loadProducts();  // show the stock as it is now
   } finally {
     button.disabled = false;
   }
@@ -151,7 +214,6 @@ $("place-order").addEventListener("click", async (event) => {
 let orders = [];
 let selected = null;  // the order shown in the progress panel
 
-const customerName = (id) => (customers.find((c) => c.id === id) || { name: `Customer ${id}` }).name;
 const summary = (order) => order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
 const copyChip = (by) => el("span", { className: `chip ${by.color}`, textContent: `${by.color} ${by.version}` });
 
@@ -167,8 +229,11 @@ async function loadOrders() {
 }
 
 function renderOrders() {
+  const admin = user.role === "admin";
+  $("orders-sum").textContent = admin && orders.length
+    ? `${orders.length} ${orders.length === 1 ? "order" : "orders"}, ${money(orders.reduce((sum, o) => sum + o.total_cents, 0))} in total` : "";
   if (!orders.length) {
-    $("order-list").replaceChildren(el("p", { className: "muted", textContent: "No orders yet. Place one from the Shop tab." }));
+    $("order-list").replaceChildren(el("p", { className: "muted", textContent: user.role === "admin" ? "No customer has ordered yet." : "You haven't ordered yet. Place an order from the Shop tab." }));
     return;
   }
   $("order-list").replaceChildren(...orders.map((o) => el("button", {
@@ -177,11 +242,11 @@ function renderOrders() {
     "aria-pressed": String(Boolean(selected) && selected.id === o.id),
     onclick: () => { selectOrder(o); renderOrders(); },
   },
-    el("strong", { textContent: customerName(o.user_id) }),
+    el("strong", { textContent: admin ? o.customer : time(o.created_at) }),
     el("strong", { className: "right", textContent: money(o.total_cents) }),
     el("span", { className: "muted", textContent: summary(o) }),
-    el("span", { className: "right" }, copyChip(o.served_by)),
-    el("span", { className: "muted", textContent: time(o.created_at) }))));
+    // Which copy took the order, and when: only the admin needs those.
+    ...(admin ? [el("span", { className: "right" }, copyChip(o.served_by)), el("span", { className: "muted", textContent: time(o.created_at) })] : []))));
 }
 
 // Follow one order until its receipt exists: orders -> SQS -> Lambda -> S3 -> receipts.
@@ -229,7 +294,7 @@ function renderTracker(order, receipt, state) {
 function showReceipt(r) {
   const row = (name, value, cls = "") => [el("dt", { className: cls, textContent: name }), el("dd", { className: cls, textContent: value })];
   $("receipt-body").replaceChildren(
-    el("dl", {}, ...row("Order", r.receipt_for_order), ...row("Customer", customerName(r.user_id)), ...row("Date", time(r.ordered_at))),
+    el("dl", {}, ...row("Order", r.receipt_for_order), ...row("Customer", r.customer), ...row("Date", time(r.ordered_at))),
     el("dl", {}, ...r.items.flatMap((i) => row(`${i.quantity} × ${i.name}`, money(i.price_cents * i.quantity)))),
     el("dl", {}, ...row("Total", money(r.total_cents), "sum")),
     el("dl", {}, ...row("Handled by", `${r.served_by.color} ${r.served_by.version}`)));
@@ -237,6 +302,74 @@ function showReceipt(r) {
 }
 
 $("orders-refresh").addEventListener("click", loadOrders);
+
+/* ---------------------------------------------------------------- admin: stock and customers */
+const MAX_STOCK = 9999;
+
+async function loadStock() {
+  try {
+    products = await api("GET", "/api/products");
+    $("stock-msg").textContent = "";
+    $("stock-list").replaceChildren(...products.map(stockRow));
+    renderStockSum();
+  } catch (err) {
+    $("stock-msg").textContent = `Couldn't load the products: ${err.message}. Open the tab again to retry.`;
+  }
+}
+
+function renderStockSum() {
+  const out = products.filter((p) => p.stock === 0).length;
+  const low = products.filter((p) => p.stock > 0 && p.stock <= LOW_STOCK).length;
+  $("stock-sum").textContent = `${products.length} products, ${out} sold out, ${low} running low`;
+}
+
+function stockRow(product) {
+  const input = el("input", { type: "number", min: 0, max: MAX_STOCK, step: 1, value: product.stock, "aria-label": `Stock of ${product.name}` });
+  const note = el("span", { className: "note saved", role: "status" });
+  const save = async (stock) => {
+    try {
+      if (!Number.isInteger(stock) || stock < 0 || stock > MAX_STOCK) throw new Error(`use a whole number from 0 to ${MAX_STOCK}`);
+      const updated = await api("PATCH", `/api/products/${encodeURIComponent(product.id)}`, { stock });
+      products = products.map((p) => (p.id === updated.id ? updated : p));
+      const fresh = stockRow(updated);
+      row.replaceWith(fresh);
+      fresh.querySelector(".note").textContent = "Saved";
+      fresh.querySelector("input").focus();
+      renderStockSum();
+    } catch (err) {
+      note.className = "note msg";
+      note.textContent = `Not saved: ${err.message}`;
+    }
+  };
+  const [state, label] = product.stock === 0 ? ["out", "Sold out"] : product.stock <= LOW_STOCK ? ["few", "Running low"] : ["", "In stock"];
+  const row = el("li", { className: "panel row" },
+    el("img", { src: `/static/img/${encodeURIComponent(product.id)}.svg`, alt: "", width: 70, height: 49 }),
+    el("div", { className: "grow" },
+      el("strong", { textContent: product.name }),
+      el("div", { className: "muted" }, `${product.category}, ${money(product.price_cents)} `, note)),
+    el("span", { className: `chip ${state}`, textContent: label }),
+    el("form", { className: "stock-form", noValidate: true, onsubmit: (event) => { event.preventDefault(); save(input.value.trim() === "" ? NaN : Number(input.value)); } },
+      input,
+      el("button", { type: "submit", textContent: "Save", "aria-label": `Save the stock of ${product.name}` }),
+      el("button", { type: "button", className: "quiet", textContent: "Mark sold out", "aria-label": `Mark ${product.name} sold out`, disabled: product.stock === 0, onclick: () => save(0) })));
+  return row;
+}
+
+async function loadCustomers() {
+  try {
+    const [customers, all] = await Promise.all([api("GET", "/api/users"), api("GET", "/api/orders")]);
+    $("customers-msg").textContent = "";
+    $("customer-list").replaceChildren(...(customers.length ? customers.map((c) => {
+      const own = all.filter((o) => o.user_id === c.id);
+      return el("li", { className: "panel row" },
+        el("div", { className: "grow" }, el("strong", { textContent: c.name }), el("div", { className: "muted", textContent: c.email })),
+        el("span", { className: "muted", textContent: `${own.length} ${own.length === 1 ? "order" : "orders"}` }),
+        el("strong", { textContent: money(own.reduce((sum, o) => sum + o.total_cents, 0)) }));
+    }) : [el("li", { className: "muted", textContent: "Nobody has signed up yet." })]));
+  } catch (err) {
+    $("customers-msg").textContent = `Couldn't load the customers: ${err.message}. Open the tab again to retry.`;
+  }
+}
 
 /* ---------------------------------------------------------------- live system */
 const CALLS = 60;
@@ -272,6 +405,7 @@ async function measureTraffic() {
   let call = { copy: "", ok: false };
   try {
     const resp = await fetch("/api/orders", { cache: "no-store" });
+    if (resp.status === 401) return sessionEnded();
     call = { copy: (resp.headers.get("X-Served-By") || "").split(" ")[0], ok: resp.ok };
   } catch { /* counted as an error */ }
   calls.push(call);
@@ -306,28 +440,43 @@ async function servicesLoop() {
 }
 
 /* ---------------------------------------------------------------- tabs and start */
-async function showTab() {
-  const name = ["shop", "orders", "system"].find((t) => location.hash === `#${t}`) || "shop";
+function showTab() {
+  const tabs = TABS[user.role];
+  const [name] = tabs.find(([id]) => location.hash === `#${id}`) || tabs[0];
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();  // e.g. after pressing Back
   for (const tab of document.querySelectorAll(".tab")) tab.hidden = tab.id !== name;
-  for (const link of document.querySelectorAll("nav a")) {
-    if (link.dataset.tab === name) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-  }
+  $("nav").replaceChildren(...tabs.map(([id, label]) =>
+    el("a", { href: `#${id}`, textContent: label, ...(id === name ? { "aria-current": "page" } : {}) })));
   scrollTo(0, 0);
+
+  if (name === "shop") loadProducts();
+  if (name === "stock") loadStock();
+  if (name === "customers") loadCustomers();
   if (name === "orders") {
     if (selected) selectOrder(selected);
     else $("tracker").replaceChildren(el("p", { className: "muted", textContent: "Select an order to follow it." }));
-    await loadOrders();
+    loadOrders();
   }
 }
 
 for (const button of document.querySelectorAll("[data-close]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
-addEventListener("hashchange", showTab);
 
-renderTraffic();
-loadProducts();
-loadCustomers().then(showTab);
-trafficLoop();
-servicesLoop();
+async function start() {
+  try {
+    ({ user } = await api("GET", "/api/users/me"));
+  } catch (err) {
+    $("boot-msg").textContent = `Couldn't reach the shop: ${err.message}. Reload the page to try again.`;
+    return;
+  }
+  if (!user) { showLogin(); return; }
+
+  $("who").textContent = user.name;
+  $("orders-title").textContent = user.role === "admin" ? "Orders" : "My orders";
+  $("top").hidden = false;
+  addEventListener("hashchange", showTab);
+  showTab();
+  if (user.role === "admin") { renderTraffic(); trafficLoop(); servicesLoop(); }
+}
+start();
