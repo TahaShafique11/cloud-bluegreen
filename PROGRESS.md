@@ -1,7 +1,7 @@
 # Progress
-Current phase: App upgrade step 3 done (5 services live on AWS); next: screenshots, then Phase 8 docs, Phase 9 cleanup
-Status: in progress (taking screenshots while the stack is up)
-Cloud resources currently running: YES since 2026-12-19 ~18:30 PKT (127 resources, ~$0.16/h). REMIND TO RUN `terraform destroy` at the end of the session.
+Current phase: App upgrade done; next: Phase 8 docs (stack destroyed)
+Status: waiting - screenshots of the AWS console need a rebuild; Phase 8 docs not started
+Cloud resources currently running: NO - full stack destroyed 2026-12-19 ~21:35 PKT (127 destroyed; verified 0 ALBs, NATs, EIPs, ECS clusters, VPCs, EC2, DynamoDB tables, ECR repos, Lambdas, SQS, SSM params). KMS key pending deletion until 2026-12-26 (no charge). Only the state bucket cc-taha-tfstate-742912970381 remains (pennies/month).
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
@@ -29,7 +29,8 @@ Replaces the brief's "3 services, in-memory data". Work is on the branch `five-s
 - [x] Step 1b - Logins and stock (2026-12-15) - customer sign-up/login, one fixed admin login, customers see only their own orders and receipts, admin panel (Orders, Stock, Customers, Live system), products sell out. 69 tests pass (frontend 6, users 16, orders 25, products 13, receipts 9). Admin login and session key are in `.env` (gitignored; see `.env.example`).
 - [x] Step 2 - Terraform + pipelines, code only (2026-12-15) - new database.tf and secrets.tf; products + receipts services; per-service IAM; scripts and workflows for 5 services; canary probes sign up a throwaway customer. validate OK, Checkov 358 passed / 0 failed, read-only plan `127 to add, 0 to change, 0 to destroy`, shellcheck OK, 71 tests pass (frontend 6, users 18, products 13, orders 25, receipts 9). The real deploy-bluegreen.sh was rehearsed locally with a stand-in `aws`: rollback and full shift both work. NOT verified on AWS yet: IAM policies, secrets injection, DynamoDB with our KMS key.
 - [x] Step 3 - Rebuild AWS, deploy, demos (2026-12-19) - ECR apply (6 added) -> push-images.sh (5 images, tag initial) -> full apply (121 added); all 6 services COMPLETED; live test 25/26 OK (the 1 miss was test data: cap restocked by the first run). Required checks on main now 7. PR #5 merged (1feb5c1) -> deploy run 50494130144 SUCCESS: 4 rolling + orders canary to green 10/50/100, 0 errors, load test 262/262 OK. Demo 2: db17ea8 (DEMO_BREAK_ORDERS=True) run 50495159260 -> blue, smoke passed, 10%: 2 x blue 500 -> ROLLBACK to green. Demo 3: 9bc6b76 run 50495682695 -> blue 10/50/100 clean, blue LIVE (9bc6b76). Load test through both demos: 479 requests, 1 error. Next orders deploy goes to GREEN.
-  - Screenshots: in progress
+  - User's own demo run on 2026-12-19 ~21:10 PKT: rollback run 50509191112 (da9a1e0 -> green, 10%: 4 x green 500 -> ROLLBACK, blue LIVE) and good deploy run 50510185948 (df12126 -> green 10/50/100, green LIVE). After that, green was live.
+  - Destroyed 2026-12-19 ~21:35 PKT (127). Rebuild for the viva: ECR apply -> push-images.sh -> full apply (~30-40 min, new ALB DNS; orders starts at blue 100). AWS console screenshots still need a rebuild unless taken before the destroy.
 
 ## Open issues / things I must do by hand
 - NEXT SESSION (planned 2026-12-14): Phase 8 docs. The user also wants to change the frontend interface and add a database later (new work beyond the brief; decide the design first, then it goes through PR + deploy).
