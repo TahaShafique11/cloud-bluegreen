@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY app.py .
 COPY templates ./templates
+COPY static ./static
 
 # APP_VERSION is baked in at build time (the pipeline passes the short git SHA).
 # Declared late so a new SHA does not invalidate the apt/pip layers above.
@@ -36,6 +37,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:8000'+os.environ['HEALTH_PATH'], timeout=2)" || exit 1
 
-# One worker so the in-memory store is shared by every request in this task; threads give concurrency.
+# One worker is enough for a quarter vCPU; threads give concurrency.
 # Worker heartbeat files go to /dev/shm (tmpfs) so the root filesystem can be read-only on ECS.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/dev/shm", "--access-logfile", "-", "app:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/dev/shm", "--no-control-socket", "--access-logfile", "-", "app:app"]

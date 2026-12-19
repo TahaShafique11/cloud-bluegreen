@@ -1,6 +1,6 @@
 # Week 6/9 (ALB/HA): security groups that reference security groups.
 #   alb-sg:      port 80 from the internet; can only talk to services-sg on 8000
-#   services-sg: port 8000 ONLY from alb-sg; outbound HTTPS (ECR, SQS, CloudWatch) via the NAT
+#   services-sg: port 8000 ONLY from alb-sg; outbound HTTPS only (ECR, SQS, S3, CloudWatch via the NAT; DynamoDB via its endpoint)
 
 resource "aws_security_group" "alb" {
   name        = "${local.name}-alb-sg"
@@ -46,17 +46,17 @@ resource "aws_vpc_security_group_ingress_rule" "services_from_alb" {
 
 resource "aws_vpc_security_group_egress_rule" "services_https_out" {
   security_group_id = aws_security_group.services.id
-  description       = "HTTPS out through the NAT: ECR image pulls, SQS, CloudWatch Logs"
+  description       = "HTTPS out: ECR image pulls, DynamoDB, S3, SQS, CloudWatch Logs"
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# One customer-managed KMS key (rotation on) encrypts the receipts bucket, the SQS queues,
-# the ECR repositories, the Lambda environment and every CloudWatch log group.
+# One customer-managed KMS key (rotation on) encrypts the DynamoDB tables, the receipts bucket,
+# the SQS queues, the login secrets, the ECR repositories, the Lambda environment and every CloudWatch log group.
 resource "aws_kms_key" "main" {
-  description             = "${local.name} encryption key (S3, SQS, ECR, CloudWatch Logs, Lambda env)"
+  description             = "${local.name} encryption key (DynamoDB, S3, SQS, SSM secrets, ECR, CloudWatch Logs, Lambda env)"
   enable_key_rotation     = true
   deletion_window_in_days = 7
   policy                  = data.aws_iam_policy_document.kms.json

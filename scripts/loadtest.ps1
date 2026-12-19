@@ -1,8 +1,7 @@
-# Demo load test (PowerShell 5.1 or 7): once a second, call the orders API through the ALB and print
-#   - the status code of GET /api/orders   (what a real user would get)
-#   - which copy answered a health call    (color + version: shows the traffic split)
-# The two are separate requests, so over many lines they show the split, not a per-line match.
-# Ctrl+C prints a summary.
+# Demo load test (PowerShell 5.1 or 7, NOT TESTED; loadtest.sh is the tested one): sign up a
+# throwaway customer, then once a second call GET /api/orders through the ALB and print the status
+# code and which copy answered (color + version). Both come from the same request (the X-Served-By
+# header). Ctrl+C prints a summary.
 #
 # Usage: .\scripts\loadtest.ps1 [-Alb <alb-dns-name>] [-ProjectName cc-taha] [-Interval 1]
 #        (no -Alb: reads /<ProjectName>/alb/dns_name from SSM with the AWS CLI)
@@ -17,26 +16,35 @@ if (-not $Alb) {
     if (-not $Alb) { Write-Error "Could not read the ALB DNS name from SSM"; exit 1 }
 }
 
-function Get-StatusCode([string]$Url) {
+# GET /api/orders needs a login: sign up a customer with a random password and keep the cookie.
+$signup = @{ name = "Load test"; email = "probe-$([guid]::NewGuid().ToString('N'))@example.com"; password = [guid]::NewGuid().ToString('N') }
+try {
+    Invoke-WebRequest -Uri "http://$Alb/api/users/signup" -Method Post -ContentType "application/json" `
+        -Body ($signup | ConvertTo-Json) -SessionVariable session -TimeoutSec 10 -UseBasicParsing | Out-Null
+} catch { Write-Error "Could not sign up a test customer: $_"; exit 1 }
+
+function Get-Answer([string]$Url) {
     try {
-        return [int](Invoke-WebRequest -Uri $Url -TimeoutSec 3 -UseBasicParsing).StatusCode
+        $r = Invoke-WebRequest -Uri $Url -WebSession $session -TimeoutSec 3 -UseBasicParsing
+        return @{ Code = [int]$r.StatusCode; Who = "$($r.Headers['X-Served-By'])" }
     } catch {
         # 4xx/5xx throw in both PowerShell 5.1 and 7; the response is on the exception.
-        if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }
-        return 0
+        $r = $_.Exception.Response
+        if (-not $r) { return @{ Code = 0; Who = "" } }
+        # 5.1 has a header table, 7 has GetValues().
+        try { $who = "$($r.Headers.GetValues('X-Served-By'))" } catch { $who = "" }
+        return @{ Code = [int]$r.StatusCode; Who = $who }
     }
 }
 
 $ok = 0; $bad = 0
 Write-Host "Load test on http://$Alb   (Ctrl+C to stop)"
-Write-Host "time      GET /api/orders   health answered by"
+Write-Host "time      GET /api/orders   answered by"
 try {
     while ($true) {
-        $code = Get-StatusCode "http://$Alb/api/orders"
-        try {
-            $h = Invoke-RestMethod -Uri "http://$Alb/api/orders/health" -TimeoutSec 3
-            $who = "$($h.color) $($h.version)"
-        } catch { $who = "(no answer)" }
+        $answer = Get-Answer "http://$Alb/api/orders"
+        $code = $answer.Code
+        $who = if ($answer.Who) { $answer.Who } else { "(no answer)" }
 
         $whoColor = switch -Wildcard ($who) { "green*" { "Green" } "blue*" { "Cyan" } default { "Gray" } }
         $time = Get-Date -Format "HH:mm:ss"

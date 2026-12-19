@@ -1,4 +1,4 @@
-"""Frontend service: one page that talks to the users and orders APIs via same-origin URLs."""
+"""Frontend service: the shop page. It talks to the other four services via same-origin URLs."""
 import os
 
 from flask import Flask, jsonify, render_template

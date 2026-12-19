@@ -1,7 +1,7 @@
 # Deploy pipeline: push to main (services/** changed) or manual run.
 #   changes -> for each changed service: build (APP_VERSION = short SHA) -> Trivy -> push to ECR -> deploy
-#   frontend, users: rolling deploy        (scripts/deploy-rolling.sh)
-#   orders:          blue/green + canary   (scripts/deploy-bluegreen.sh, 10 -> 50 -> 100, auto-rollback)
+#   orders:         blue/green + canary   (scripts/deploy-bluegreen.sh, 10 -> 50 -> 100, auto-rollback)
+#   the other four: rolling deploy        (scripts/deploy-rolling.sh)
 # AWS access: OIDC role trusted only for this repo's main branch (no stored keys).
 # The pipeline never runs terraform apply: it reads infra values from SSM Parameter Store.
 name: deploy
@@ -15,7 +15,7 @@ on:
       service:
         description: Which service to build and deploy
         type: choice
-        options: [all, frontend, users, orders]
+        options: [all, frontend, users, products, orders, receipts]
         default: all
 
 permissions:
@@ -42,7 +42,9 @@ jobs:
           filters: |
             frontend: services/frontend/**
             users: services/users/**
+            products: services/products/**
             orders: services/orders/**
+            receipts: services/receipts/**
 
       - name: Build the service list
         id: pick
@@ -52,7 +54,7 @@ jobs:
           CHANGED: ${{ steps.filter.outputs.changes }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            if [ "$INPUT" = "all" ]; then S='["frontend","users","orders"]'; else S="[\"$INPUT\"]"; fi
+            if [ "$INPUT" = "all" ]; then S='["frontend","users","products","orders","receipts"]'; else S="[\"$INPUT\"]"; fi
           else
             S="${CHANGED:-[]}"
           fi

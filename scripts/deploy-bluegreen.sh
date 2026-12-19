@@ -2,6 +2,7 @@
 # Blue/green deploy with a canary traffic shift for the orders service.
 #
 #   1. Read SSM params; read the weighted rule to find the LIVE copy (weight 100) and the IDLE one.
+#      Sign up a throwaway customer, because the canary probes need a login.
 #   2. Deploy the new image to the IDLE copy only; wait until stable; confirm the new revision is
 #      PRIMARY with rollout COMPLETED. If not: fail WITHOUT touching traffic.
 #   3. Smoke-test the idle copy directly (header X-Target: <idle>): health 200 + expected version.
@@ -26,6 +27,8 @@ CANARY_STEPS="${CANARY_STEPS:-10 50 100}"
 
 param() { aws ssm get-parameter --name "/${PROJECT_NAME}/$1" --query Parameter.Value --output text; }
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
+# shellcheck source=scripts/probe-login.sh
+source "$(dirname "${BASH_SOURCE[0]}")/probe-login.sh"
 
 # ---------------------------------------------------------------- 1. inputs + who is live
 CLUSTER="$(param cluster_name)"
@@ -69,9 +72,10 @@ fi
 # If anything fails or the job is cancelled during the canary, put all traffic back on LIVE.
 IN_CANARY=0
 TD_JSON="$(mktemp)"
+COOKIES="$(mktemp)"
 on_exit() {
   local rc=$?
-  rm -f "${TD_JSON}"
+  rm -f "${TD_JSON}" "${COOKIES}"
   if (( rc != 0 && IN_CANARY == 1 )); then
     log "Unexpected failure during the canary: ROLLBACK to ${LIVE} 100 / ${IDLE} 0"
     set_idle_weight 0 || true
@@ -79,6 +83,12 @@ on_exit() {
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
+
+if ! probe_login "http://${ALB_DNS}" "${COOKIES}" "Deploy check"; then
+  log "FAILED: could not sign up a test customer, so the canary could not be checked. Nothing was deployed."
+  exit 1
+fi
+log "Signed up a throwaway customer for the canary probes"
 
 # ---------------------------------------------------------------- 2. deploy to the IDLE copy
 log "Deploying ${IMAGE} to the IDLE copy (${IDLE_SVC}); live traffic is untouched."
@@ -149,15 +159,14 @@ for IDLE_W in ${CANARY_STEPS}; do
   log "Holding for ${STEP_WAIT}s at ${IDLE_W}%..."
   sleep "${STEP_WAIT}"
 
-  # Real requests through the normal path (no header): the ALB splits them by weight.
-  FAILS=0
-  for _ in $(seq 1 "${PROBES}"); do
-    CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://${ALB_DNS}/api/orders" || true)"
-    [[ "${CODE}" =~ ^2[0-9][0-9]$ ]] || FAILS=$((FAILS + 1))
-  done
-  # Small sample of who answered, for the log (health shows the color).
-  SPLIT="$(for _ in $(seq 1 20); do curl -s --max-time 5 "http://${ALB_DNS}/api/orders/health" | jq -r '.color' 2>/dev/null || echo error; done | sort | uniq -c | tr -s ' \n' ' ')"
-  log "Probes: ${PROBES} x GET /api/orders -> ${FAILS} non-2xx. Sample of 20 health calls answered by:${SPLIT}"
+  # Real requests through the normal path (no X-Target header): the ALB splits them by weight.
+  # X-Served-By says which copy answered, so every status code can be tied to a copy.
+  ANSWERS="$(for _ in $(seq 1 "${PROBES}"); do
+    curl -s -o /dev/null -w '%{http_code} %header{x-served-by}\n' --max-time 5 -b "${COOKIES}" "http://${ALB_DNS}/api/orders" || true
+  done)"
+  FAILS="$(grep -cvE '^2[0-9][0-9] ' <<<"${ANSWERS}" || true)"
+  SPLIT="$(awk '{ print ($2 == "" ? "nobody" : $2), $1 }' <<<"${ANSWERS}" | sort | uniq -c | awk '{ printf "%s%s x %s %s", (NR > 1 ? ", " : ""), $1, $2, $3 }')"
+  log "Probes: ${PROBES} x GET /api/orders -> ${FAILS} non-2xx (${SPLIT})"
   if (( FAILS > 0 )); then
     rollback "${FAILS}/${PROBES} probes failed at ${IDLE_W}% on ${IDLE}"
   fi

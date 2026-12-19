@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Rolling deploy (frontend, users): new task definition revision with the new image,
+# Rolling deploy (every service except orders): new task definition revision with the new image,
 # update the ECS service, wait until stable, then PROVE the new revision is what runs
 # (the circuit breaker may have rolled back) and smoke-test the health path via the ALB.
 #
-# Usage: PROJECT_NAME=cc-taha scripts/deploy-rolling.sh <frontend|users> <image-uri> <expected-version>
+# Usage: PROJECT_NAME=cc-taha scripts/deploy-rolling.sh <frontend|users|products|receipts> <image-uri> <expected-version>
 # Reads everything else from SSM Parameter Store (/<project>/...), written by Terraform.
 set -euo pipefail
 
-SERVICE_KEY="${1:?service key: frontend or users}"
+SERVICE_KEY="${1:?service key: frontend, users, products or receipts}"
 IMAGE="${2:?image uri, e.g. <repo-url>:<sha>}"
 EXPECTED_VERSION="${3:?expected version, e.g. the short git sha}"
 PROJECT_NAME="${PROJECT_NAME:?set PROJECT_NAME}"
 
 case "${SERVICE_KEY}" in
   frontend) HEALTH_PATH="/health" ;;
-  users)    HEALTH_PATH="/api/users/health" ;;
-  *) echo "deploy-rolling.sh only handles frontend or users (orders uses deploy-bluegreen.sh)" >&2; exit 2 ;;
+  users | products | receipts) HEALTH_PATH="/api/${SERVICE_KEY}/health" ;;
+  *) echo "deploy-rolling.sh handles frontend, users, products and receipts (orders uses deploy-bluegreen.sh)" >&2; exit 2 ;;
 esac
 
 param() { aws ssm get-parameter --name "/${PROJECT_NAME}/$1" --query Parameter.Value --output text; }

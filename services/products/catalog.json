@@ -1,0 +1,10 @@
+[
+  {"id": "headphones", "name": "Wireless headphones", "category": "Tech", "price_cents": 5900, "description": "Over-ear, 30 hours on one charge", "stock": 12},
+  {"id": "keyboard", "name": "Mechanical keyboard", "category": "Tech", "price_cents": 7400, "description": "Compact layout with quiet switches", "stock": 8},
+  {"id": "lamp", "name": "Desk lamp", "category": "Home", "price_cents": 3200, "description": "Warm light with three brightness levels", "stock": 15},
+  {"id": "mug", "name": "Coffee mug", "category": "Home", "price_cents": 1200, "description": "Stoneware, holds 350 ml", "stock": 40},
+  {"id": "plant", "name": "Potted plant", "category": "Home", "price_cents": 1600, "description": "Needs water once a week", "stock": 4},
+  {"id": "backpack", "name": "Everyday backpack", "category": "Wear", "price_cents": 4800, "description": "Fits a 15-inch laptop", "stock": 10},
+  {"id": "tshirt", "name": "Cotton T-shirt", "category": "Wear", "price_cents": 1800, "description": "Heavy cotton, regular fit", "stock": 25},
+  {"id": "cap", "name": "Canvas cap", "category": "Wear", "price_cents": 1500, "description": "Adjustable strap, one size", "stock": 0}
+]
