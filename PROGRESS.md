@@ -1,7 +1,7 @@
 # Progress
-Current phase: 7 - Demo rehearsal
-Status: done (waiting for "continue")
-Cloud resources currently running: NO - full stack destroyed 2026-12-13 ~21:20 PKT (91 destroyed; verified 0 ALBs, NATs, ECS clusters, EIPs, VPCs, ECR repos, Lambdas, SQS). Only the state bucket cc-taha-tfstate-742912970381 remains (pennies/month).
+Current phase: App upgrade step 3 done (5 services live on AWS); next: screenshots, then Phase 8 docs, Phase 9 cleanup
+Status: in progress (taking screenshots while the stack is up)
+Cloud resources currently running: YES since 2026-12-19 ~18:30 PKT (127 resources, ~$0.16/h). REMIND TO RUN `terraform destroy` at the end of the session.
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
@@ -16,7 +16,7 @@ Cloud resources currently running: NO - full stack destroyed 2026-12-13 ~21:20 P
 - [ ] Phase 9 - Cleanup
 
 ## Values I chose
-project_name=cc-taha, region=us-east-1, repo=TahaShafique11/cloud-bluegreen (public), OIDC sub prefix=repo:TahaShafique11@191998595/cloud-bluegreen@1494940965, ALB DNS=cc-taha-alb-519921708.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
+project_name=cc-taha, region=us-east-1, repo=TahaShafique11/cloud-bluegreen (public), OIDC sub prefix=repo:TahaShafique11@191998595/cloud-bluegreen@1494940965, ALB DNS=cc-taha-alb-1091781731.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
 AWS account=742912970381 (NEW personal account, 2026-12-13; IAM user Taha-ad1 with AdministratorAccess, CLI via `aws login --profile cc-taha` = temporary credentials, no access keys) -> full IAM approach: OIDC + per-service roles, lab_role_arn=""
 Old account 661771927840 is NOT used (no active credits); nothing was ever created there by this project.
 github_deploy_role_arn=arn:aws:iam::742912970381:role/cc-taha-github-deploy, receipts bucket=cc-taha-receipts-742912970381, state bucket=cc-taha-tfstate-742912970381
@@ -28,14 +28,8 @@ Replaces the brief's "3 services, in-memory data". Work is on the branch `five-s
 - [x] Step 1 - Local build (2026-12-15) - 5 services: frontend (new dark interface: Shop, Orders, Live system), users, products (new), orders (blue/green), receipts (new). Data in DynamoDB. docker compose runs everything with an AWS emulator (moto) and the real Lambda code; 48 tests pass (frontend 6, users 9, orders 20, products 5, receipts 8).
 - [x] Step 1b - Logins and stock (2026-12-15) - customer sign-up/login, one fixed admin login, customers see only their own orders and receipts, admin panel (Orders, Stock, Customers, Live system), products sell out. 69 tests pass (frontend 6, users 16, orders 25, products 13, receipts 9). Admin login and session key are in `.env` (gitignored; see `.env.example`).
 - [x] Step 2 - Terraform + pipelines, code only (2026-12-15) - new database.tf and secrets.tf; products + receipts services; per-service IAM; scripts and workflows for 5 services; canary probes sign up a throwaway customer. validate OK, Checkov 358 passed / 0 failed, read-only plan `127 to add, 0 to change, 0 to destroy`, shellcheck OK, 71 tests pass (frontend 6, users 18, products 13, orders 25, receipts 9). The real deploy-bluegreen.sh was rehearsed locally with a stand-in `aws`: rollback and full shift both work. NOT verified on AWS yet: IAM policies, secrets injection, DynamoDB with our KMS key.
-- [ ] Step 3 - Rebuild AWS, deploy, screenshots. Order matters (a push to main that touches services/** starts deploy.yml, which fails while the stack is down):
-  1. Push the branch, open the PR, wait for the checks (free, no AWS)
-  2. `terraform init -backend-config=backend.hcl` (new provider: random), `terraform apply -target=aws_ecr_repository.this`, `scripts/push-images.sh` (5 images), full `terraform apply`. Run these from this branch
-  3. Test through the ALB: sign up, order, receipt, admin login, stock
-  4. Add `test (products)` and `test (receipts)` to the required checks on main (7 in total)
-  5. Merge the PR -> deploy.yml deploys all five services -> watch the canary
-  6. Rehearse demos 2 and 3 again, take all screenshots, then `terraform destroy`
-  - Admin login for AWS is in `infra/terraform.tfvars` (gitignored). To change it later: edit it, raise `login_secrets_version`, apply, restart the services
+- [x] Step 3 - Rebuild AWS, deploy, demos (2026-12-19) - ECR apply (6 added) -> push-images.sh (5 images, tag initial) -> full apply (121 added); all 6 services COMPLETED; live test 25/26 OK (the 1 miss was test data: cap restocked by the first run). Required checks on main now 7. PR #5 merged (1feb5c1) -> deploy run 50494130144 SUCCESS: 4 rolling + orders canary to green 10/50/100, 0 errors, load test 262/262 OK. Demo 2: db17ea8 (DEMO_BREAK_ORDERS=True) run 50495159260 -> blue, smoke passed, 10%: 2 x blue 500 -> ROLLBACK to green. Demo 3: 9bc6b76 run 50495682695 -> blue 10/50/100 clean, blue LIVE (9bc6b76). Load test through both demos: 479 requests, 1 error. Next orders deploy goes to GREEN.
+  - Screenshots: in progress
 
 ## Open issues / things I must do by hand
 - NEXT SESSION (planned 2026-12-14): Phase 8 docs. The user also wants to change the frontend interface and add a database later (new work beyond the brief; decide the design first, then it goes through PR + deploy).
