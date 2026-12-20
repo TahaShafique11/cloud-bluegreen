@@ -3,7 +3,7 @@
 [![pr](https://github.com/TahaShafique11/cloud-bluegreen/actions/workflows/pr.yml/badge.svg)](https://github.com/TahaShafique11/cloud-bluegreen/actions/workflows/pr.yml)
 [![deploy](https://github.com/TahaShafique11/cloud-bluegreen/actions/workflows/deploy.yml/badge.svg)](https://github.com/TahaShafique11/cloud-bluegreen/actions/workflows/deploy.yml)
 
-**CE408L Cloud Computing Lab, final project.** A small online shop built as five Python microservices. They run as containers on **AWS ECS Fargate** in private subnets behind an **Application Load Balancer**, store data in **DynamoDB**, and send receipts through **SQS → Lambda → S3**. All infrastructure is **Terraform**. **GitHub Actions** tests and security-scans every pull request, and deploys every change to `main`. The orders service is released with **blue/green deployment and a canary traffic shift (10% → 50% → 100%)** that rolls back automatically when errors appear.
+**CE-408 Cloud Computing, course project.** A small online shop built as five Python microservices. They run as containers on **AWS ECS Fargate** in private subnets behind an **Application Load Balancer**, store data in **DynamoDB**, and send receipts through **SQS → Lambda → S3**. All infrastructure is **Terraform**. **GitHub Actions** tests and security-scans every pull request, and deploys every change to `main`. The orders service is released with **blue/green deployment and a canary traffic shift (10% → 50% → 100%)** that rolls back automatically when errors appear.
 
 The shop is only the payload. The point of the project is the cloud architecture, least-privilege IAM, infrastructure as code and the deployment pipeline.
 
