@@ -1,6 +1,6 @@
 # Report notes
 
-Design decisions, the lab each comes from, and trade-offs. One line per decision while building; expanded in Phase 8.
+Design decisions, the lab each comes from, and trade-offs. One line per decision, written while building; the lab mapping, trade-offs and production list are at the end.
 
 ## Design decisions log
 - **No root, no access keys on the laptop (Week 3):** root is used only for account setup (with MFA); daily work uses an IAM admin user signed in with `aws login`, which gives the CLI and Terraform short-lived credentials instead of a stored access key.
@@ -29,7 +29,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **ECS circuit breaker with rollback:** if new tasks fail to start or fail health checks, ECS rolls back to the last working revision by itself; the deploy scripts also check `rolloutState`.
 - **Fargate ARM64 (Graviton):** ~20% cheaper than x86 Fargate, and images build natively on the Apple Silicon laptop (no slow emulation). CI will use GitHub's free ARM runners for public repos.
 - **Read-only root filesystem on every task (Week 8 / security):** a compromised app cannot modify its own code or drop files; gunicorn writes its heartbeat to `/dev/shm`. Tested locally with `read_only: true` in docker-compose.
-- **Separate execution role and task roles (Week 3):** the execution role (ECS agent) can only pull our 3 images and write our log group; the task role (app code) is per service: frontend and users get **no AWS permissions at all**, orders may only `sqs:SendMessage` to its queue.
+- **Separate execution role and task roles (Week 3):** the execution role (ECS agent) can only pull our images, read the login secrets and write our log group; the task role (app code) is per service: the frontend gets **no AWS permissions at all**, and each other service gets only its own table, queue or bucket path (details in the upgrade section below).
 - **No `*` resources except APIs that cannot be scoped (Week 3):** `ecr:GetAuthorizationToken`, `ecs:RegisterTaskDefinition`/`DescribeTaskDefinition`, ELB `Describe*`, `cloudwatch:GetMetricStatistics` do not support resource-level permissions in AWS, so they are grouped in one clearly labelled statement; everything else is pinned to our ARNs.
 - **`aws:SourceAccount` in every service trust policy (Week 3):** prevents the "confused deputy" problem (another account tricking an AWS service into using our role).
 - **`iam:PassRole` limited to our roles and to `ecs-tasks.amazonaws.com` (Week 3):** the pipeline cannot hand a more powerful role to a task.
@@ -48,7 +48,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 - **OIDC instead of access keys (Week 3):** GitHub Actions gets a short-lived token from GitHub, AWS STS checks it against the OIDC provider and the role's trust policy, and returns 1-hour credentials. Nothing secret is stored in GitHub: `AWS_ROLE_ARN` is only an identifier and is useless outside this repo's `main` branch.
 - **GitHub's immutable OIDC subject (Week 3):** this repo's tokens carry `repo:TahaShafique11@191998595/cloud-bluegreen@1494940965:ref:refs/heads/main` (permanent numeric owner and repo IDs). The first `whoami` run failed with "Not authorized to perform sts:AssumeRoleWithWebIdentity" because the role trusted the old name-only format; we matched the trust policy to the new format (`github_oidc_subject_prefix`). Benefit: if the repo were renamed or deleted and someone re-created the same name, their workflows still could not assume our role.
 - **`whoami.yml` kept as evidence:** a manual workflow that runs `sts get-caller-identity` and reads one SSM parameter, proving both the OIDC login and the narrow pipeline permissions. It already contains the Learner Lab fallback (`HAS_ROLE` job env + two conditional credential steps).
-- **Branch protection on `main`:** changes go through a pull request, and the five `pr.yml` checks (`test (frontend|users|orders)`, `checkov`, `terraform-validate`) must pass before merging; force pushes and branch deletion are blocked. Trade-off: "include administrators" is off so the owner can push directly for the deploy demos; for other contributors the security gate is mandatory.
+- **Branch protection on `main`:** changes go through a pull request, and the seven `pr.yml` checks (`test (frontend|users|products|orders|receipts)`, `checkov`, `terraform-validate`; five when there were three services) must pass before merging; force pushes and branch deletion are blocked. Trade-off: "include administrators" is off so the owner can push directly for the deploy demos; for other contributors the security gate is mandatory.
 - **Actions pinned to release tags:** e.g. `aws-actions/configure-aws-credentials@v6.3.2`, so a new major version cannot change pipeline behaviour unexpectedly (a full commit SHA would be stricter still).
 
 ### Phase 5 (PR pipeline)
@@ -60,7 +60,7 @@ Design decisions, the lab each comes from, and trade-offs. One line per decision
 
 ### Phase 6 (deploy pipeline)
 - **The image is the artifact (Week 8):** built once per commit, tagged with the short git SHA (also baked in as `APP_VERSION`), pushed to immutable ECR tags; the same image moves through smoke test, canary and live. Health responses show the SHA, so we can prove which build answers.
-- **Pipeline reads infra from SSM, never runs Terraform (Lab 10 + Week 3):** the deploy role can only register task definitions, update our 4 services, modify the one orders rule and read `/cc-taha/*`, which is far less than `terraform apply` would need.
+- **Pipeline reads infra from SSM, never runs Terraform (Lab 10 + Week 3):** the deploy role can only register task definitions, update our services, modify the one orders rule and read `/cc-taha/*`, which is far less than `terraform apply` would need.
 - **Rolling for frontend/users, blue/green for orders:** rolling is cheap (one copy) and ECS + the circuit breaker already replace tasks safely. Orders is the service we treat as risky, so it gets two full copies and a gradual weighted shift with an instant rollback (flip the weights back, no redeploy). Trade-off: blue/green doubles the orders compute cost.
 - **"Stable" is not proof:** after `services-stable`, the scripts check that the PRIMARY deployment is OUR new revision with `rolloutState` COMPLETED, because a circuit-breaker rollback also ends stable (on the old revision). The first real run showed `rolloutState` flips to COMPLETED about 1 s after the waiter returns, so the scripts poll for it (up to 5 min).
 - **Smoke test is health-only, on purpose:** the idle copy is checked with `X-Target: <idle>` for 200 + the expected version. Functional errors (a healthy task that returns 500 on real requests) are left to the canary, which is the point of Phase 7's rollback demo. Production would also smoke-test real endpoints before sending any user traffic.
@@ -103,10 +103,18 @@ Infrastructure and pipeline for the upgrade:
 - **The canary log names the copy behind each answer:** for example `49 x blue 200, 1 x green 500`, from the `X-Served-By` header, so the log itself proves which version failed.
 
 ## Lab-by-lab mapping
-_(filled in Phase 8)_
+| Lab | What it taught | Where it is in this project |
+|---|---|---|
+| **Week 3: IAM** | Users, roles, policies, least privilege | No root, no access keys (`aws login`, GitHub OIDC). One task role per service limited to its own table/queue/bucket path; frontend has none. Separate ECS execution role. Write-only Lambda role. Pipeline role trusted only for `main`, `iam:PassRole` only for our roles. `aws:SourceAccount` on every trust policy. No `*:*`. (`infra/iam.tf`) |
+| **Week 4: EC2 / S3** | Buckets, access control, encryption | Receipts bucket: private, Block Public Access, ACLs disabled, versioning, KMS, HTTPS-only policy, lifecycle rule. Terraform state bucket: versioned, private. (`infra/notify.tf`, `scripts/bootstrap-state.sh`) |
+| **Week 5: VPC** | Subnets, IGW, NAT, route tables | Custom VPC `10.0.0.0/16`, 2 public + 2 private subnets in 2 AZs, IGW, one NAT, route tables, DynamoDB gateway endpoint, Flow Logs, locked default SG, no public IPs. (`infra/network.tf`) |
+| **Week 6/9: ALB and high availability** | Target groups, health checks, routing, SGs | ALB in 2 AZs, 6 target groups with per-service `/health` checks, path rules, `X-Target` header rules, weighted blue/green rule, `services-sg` accepts only `alb-sg`, 30 s deregistration, ECS circuit breaker. (`infra/alb.tf`, `infra/security.tf`, `infra/ecs.tf`) |
+| **Week 7: Serverless** | Lambda, event-driven design | Orders → SQS (+DLQ) → Lambda `notify` → S3 receipt; partial batch failures; receipts service reads the result. (`infra/notify.tf`, `lambda/notify/handler.py`) |
+| **Week 8: "the server builds itself"** | Immutable artifacts, no credentials on compute | The Docker image is the artifact, tagged with the git SHA in immutable ECR tags; containers get credentials only from their task role and secrets from SSM at start-up; non-root, read-only filesystem. (`services/*/Dockerfile`, `.github/workflows/deploy.yml`) |
+| **Lab 10: Terraform** | Infrastructure as code, state, drift | All 127 resources are Terraform; remote S3 state with lock file; `terraform plan` detects drift; `ignore_changes` where the pipeline or the app owns a value (weights, task definitions, stock); secrets kept out of state with ephemeral + write-only values; Checkov and `validate` on every PR. (`infra/`) |
 
 ## Checkov skips
-Checkov runs with `soft_fail: false` (285 passed, 0 failed, 38 skipped instances of 21 rules). Each skip is written inline as `#checkov:skip=<ID>:<reason>` next to the resource. They fall into four groups:
+Checkov runs with `soft_fail: false`: **358 passed, 0 failed, 26 skipped** (26 skipped instances of 21 rules). Each skip is written inline as `#checkov:skip=<ID>:<reason>` next to the resource. They fall into four groups:
 
 **1. No domain / HTTPS (intentional for the demo; production adds HTTPS + ACM)**
 | Check | Resource | Why it is skipped |
@@ -146,7 +154,25 @@ Checkov runs with `soft_fail: false` (285 passed, 0 failed, 38 skipped instances
 **Findings fixed instead of skipped (cheap wins):** subnets don't auto-assign public IPs, the default SG is locked down, VPC Flow Logs are on, `drop_invalid_header_fields` is on the ALB, every SG rule has a description, tasks use a read-only root filesystem and no public IP, ECR has immutable tags + scan on push + KMS, S3/SQS/logs/Lambda env use a customer-managed KMS key with rotation, log groups keep 365 days, the bucket has versioning + lifecycle + HTTPS-only policy, the queue has a DLQ, and the AZs are pinned by name (CKV_AWS_394).
 
 ## Trade-offs
-_(filled in Phase 8)_
+| Decision | Chosen | Alternative | Why |
+|---|---|---|---|
+| Release strategy | Blue/green + canary for orders, rolling for the rest | Blue/green for everything, or rolling only | Blue/green gives an instant rollback (weights flip, no redeploy) but doubles that service's compute. We spend that on the one service we treat as risky; ECS rolling + circuit breaker is safe enough for the others. |
+| Canary steps | 10% → 50% → 100%, ~1 min each, 50 probes + CloudWatch 5xx | Longer holds, more metrics (latency) | Fast enough for a live demo; two signals (client view and server view). Production would hold longer and add latency and error-rate alarms. |
+| CI authentication | GitHub OIDC role | Access keys stored as GitHub secrets | Nothing long-lived to leak; credentials last one hour and only `main` of this repo can get them. |
+| Who applies Terraform | The laptop | The pipeline | Applying infra from CI needs a near-admin role. Keeping CI to deploy-only permissions follows least privilege; the pipeline reads what it needs from SSM. |
+| `ignore_changes` | On rule weights, task definitions, catalog stock | Let Terraform own everything | The pipeline and the app legitimately change those values. Without it, every `terraform apply` would reset traffic, roll images back or refill stock. Trade-off: Terraform no longer reports those fields as drift. |
+| Compute | ECS Fargate | EC2 instances, EKS | No servers to patch or scale; per-task IAM and security groups. EC2 is cheaper at steady scale but needs patching; EKS adds a control-plane fee and much more complexity than 5 services need. |
+| NAT | One NAT Gateway | One per AZ | Saves about $1/day. If its AZ fails, private tasks lose outbound access until it recovers. |
+| Database | DynamoDB on-demand | RDS | No hourly cost, no instance to run, shared by blue and green. Trade-off: no SQL joins, and listing uses scans. |
+| Sessions | Signed cookies | Session store (Redis/DynamoDB) | No service-to-service calls and no extra infrastructure; switching blue/green never logs anyone out. Trade-off: a cookie can't be revoked before it expires. |
+| Checkov skips | 26 inline skips with reasons | Make every check pass | Some checks need a domain (HTTPS), cost money (WAF, logs, replication) or don't fit (Lambda in VPC). Each skip is written next to the resource and listed above. |
+| Smoke test | Health only | Full functional test before any traffic | Deliberate, to show that the canary with real traffic catches what health checks miss. Production would do both. |
 
 ## What production would add
-_(filled in Phase 8)_
+- **HTTPS:** a domain, an ACM certificate, an HTTPS listener with an HTTP→HTTPS redirect, and `Secure` cookies.
+- **AWS WAF** on the ALB, with a rate limit on the login paths.
+- **A NAT Gateway per AZ** and **2+ tasks per service with autoscaling** (ECS service autoscaling on CPU or request count).
+- **A staging environment** that every release passes through before production.
+- **Monitoring:** Container Insights, ALB access logs, CloudWatch alarms and dashboards, X-Ray tracing; canary decisions on latency and error-rate alarms too.
+- **Data:** DynamoDB indexes for per-customer queries, backups/PITR policies, and a managed user directory (Cognito) instead of our own login.
+- **Governance:** branch protection enforced for admins, signed commits, actions pinned to commit SHAs, AWS Config rules for drift that Terraform can't see.

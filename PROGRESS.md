@@ -1,7 +1,7 @@
 # Progress
 Current phase: App upgrade done; next: Phase 8 docs (stack destroyed)
 Status: waiting - screenshots of the AWS console need a rebuild; Phase 8 docs not started
-Cloud resources currently running: NO - full stack destroyed 2026-12-19 ~21:35 PKT (127 destroyed; verified 0 ALBs, NATs, EIPs, ECS clusters, VPCs, EC2, DynamoDB tables, ECR repos, Lambdas, SQS, SSM params). KMS key pending deletion until 2026-12-26 (no charge). Only the state bucket cc-taha-tfstate-742912970381 remains (pennies/month).
+Cloud resources currently running: YES (rebuilt 2026-12-20 for the video + console screenshots; run terraform destroy when done)
 
 ## Phase log
 - [x] Phase 0 - Setup and checks (2026-12-13) - tools checked (terraform 1.17.3, aws-cli 2.38.5, gh 2.107, shellcheck 0.12, docker 29.9, python 3.12 + 3.15); identity = personal IAM user; skeleton committed
@@ -16,7 +16,7 @@ Cloud resources currently running: NO - full stack destroyed 2026-12-19 ~21:35 P
 - [ ] Phase 9 - Cleanup
 
 ## Values I chose
-project_name=cc-taha, region=us-east-1, repo=TahaShafique11/cloud-bluegreen (public), OIDC sub prefix=repo:TahaShafique11@191998595/cloud-bluegreen@1494940965, ALB DNS=cc-taha-alb-1091781731.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
+project_name=cc-taha, region=us-east-1, repo=TahaShafique11/cloud-bluegreen (public), OIDC sub prefix=repo:TahaShafique11@191998595/cloud-bluegreen@1494940965, ALB DNS=cc-taha-alb-169975271.us-east-1.elb.amazonaws.com (changes after every destroy/rebuild)
 AWS account=742912970381 (NEW personal account, 2026-12-13; IAM user Taha-ad1 with AdministratorAccess, CLI via `aws login --profile cc-taha` = temporary credentials, no access keys) -> full IAM approach: OIDC + per-service roles, lab_role_arn=""
 Old account 661771927840 is NOT used (no active credits); nothing was ever created there by this project.
 github_deploy_role_arn=arn:aws:iam::742912970381:role/cc-taha-github-deploy, receipts bucket=cc-taha-receipts-742912970381, state bucket=cc-taha-tfstate-742912970381

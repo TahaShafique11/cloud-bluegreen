@@ -75,7 +75,7 @@ It signs up a test customer, then prints one line about every second: the status
 **Terminal 2:**
 ```bash
 sed -i '' 's/^DEMO_BREAK_ORDERS = False/DEMO_BREAK_ORDERS = True/' services/orders/app.py   # Linux: sed -i 's/.../'
-git commit -am "Demo: release with a broken orders list"
+git commit -m "Demo: release with a broken orders list" services/orders/app.py
 git push origin main
 ```
 (You push straight to `main` as the repo owner, which branch protection allows for admins, to simulate a bug that got past review. Through a PR, the orders unit tests would have caught this one.)
@@ -103,7 +103,7 @@ git push origin main
 **Terminal 2:**
 ```bash
 sed -i '' 's/^DEMO_BREAK_ORDERS = True/DEMO_BREAK_ORDERS = False/' services/orders/app.py
-git commit -am "Demo: fix the orders list"
+git commit -m "Demo: fix the orders list" services/orders/app.py
 git push origin main
 ```
 

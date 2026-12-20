@@ -1,55 +1,34 @@
 # Screenshot checklist
 
-_Evidence to capture for the report. Items are added per phase and marked done in Phase 8._
+Evidence for the report. The figure numbers match `report/` (Word and PDF). Items marked **(AWS)** need the stack running, so take them in the same rebuild session as the video. Region: **N. Virginia (us-east-1)**, account 7429-1297-0381.
 
-## Phase 1 (local, optional)
-- [ ] `pytest` output for the five services (all green)
-- [ ] `docker compose ps` showing all containers healthy
-- [ ] The shop page at http://localhost:8080 with a user, an order and the "orders blue" box
+Status on 2026-12-20: the stack is destroyed. GitHub and app screenshots are done and already in the report; AWS console ones are waiting for the next rebuild.
 
-## Phase 2 (Terraform, local)
-- [ ] `terraform validate` -> Success
-- [ ] `checkov -d infra/` summary: 285 passed, 0 failed, 38 skipped
+## Already in the report
+- [x] PR #5: all 7 checks green and merged
+- [x] PR #2: Checkov failing (CKV_AWS_24) and merging blocked (the security gate)
+- [x] Actions: list of deploy runs (green deploys, red rollback)
+- [x] Deploy run with all five services deployed (rolling + blue/green)
+- [x] `deploy (orders)` log of the rollback demo: `Traffic now: green 10%`, `4 x green 500`, `ROLLBACK`
+- [x] `deploy (orders)` log of the good deploy: 10% → 50% → 100%, `green is now LIVE`
+- [x] App pages (local copy, same code as AWS): login, shop with sold out, my orders + receipt, admin orders, stock, customers, live system
+- [x] Terminal output: pytest (71 passed), Checkov (358 passed, 0 failed), `terraform validate`
 
-## Phase 3 (first deploy) - take these before any destroy
-- [ ] Terminal: `terraform apply` ending with "Apply complete! Resources: 87 added"
-- [ ] Browser: the shop at the ALB URL with a user, an order and the "orders blue" box
-- [ ] Terminal: `curl -H "X-Target: green" <ALB>/api/orders/health` returning color green
-- [ ] ECS console: cluster `cc-taha-cluster` with 4 services, each 1/1 running
-- [ ] EC2 > Target groups: the 4 target groups, each target "healthy"
-- [ ] EC2 > Load balancers > cc-taha-alb > Listeners > rules: weighted rule (blue 100 / green 0) + X-Target test rules + /api/users*
-- [ ] VPC console: "Resource map" of cc-taha-vpc (public/private subnets, IGW, NAT)
-- [ ] ECS task > Networking: private IP only, no public IP (privacy proof)
-- [ ] Security groups: services-sg inbound = port 8000 from alb-sg only
-- [ ] S3: receipts bucket with `receipts/<order-id>.json`, + Permissions tab showing Block Public Access on
-- [ ] Lambda cc-taha-notify > Monitor: invocations graph (SQS trigger)
-- [ ] IAM > Roles: cc-taha-task-orders policy (its own table, products stock, sqs:SendMessage, KMS), cc-taha-task-receipts (read-only), cc-taha-task-frontend (no policies)
-- [ ] Systems Manager > Parameter Store: the /cc-taha/... parameters
+## AWS console — take after the next rebuild (AWS)
+- [ ] **A1** ECS → Clusters → `cc-taha-cluster` → Services: 6 services, each 1/1 running
+- [ ] **A2** ECS → a task → Networking: private IP only, no public IP
+- [ ] **A3** EC2 → Load balancers → `cc-taha-alb` → Listeners and rules: the X-Target rules, the weighted orders rule (show the weights), and the path rules
+- [ ] **A4** EC2 → Target groups: all 6 groups with healthy targets
+- [ ] **A5** VPC → Your VPCs → `cc-taha-vpc` → Resource map (subnets, route tables, IGW, NAT)
+- [ ] **A6** EC2 → Security groups → `cc-taha-services-sg` → Inbound rules: port 8000 from `alb-sg` only
+- [ ] **A7** DynamoDB → Tables (3), and products → Explore items (the stock column)
+- [ ] **A8** S3 → `cc-taha-receipts-…` → `receipts/` with JSON files, and the Permissions tab (Block Public Access on)
+- [ ] **A9** Lambda → `cc-taha-notify` → Monitor (invocations) and Configuration → Triggers (SQS)
+- [ ] **A10** IAM → Roles → `cc-taha-task-orders` (permissions) and `cc-taha-github-deploy` → Trust relationships (main branch only)
+- [ ] **A11** Systems Manager → Parameter Store: `/cc-taha/...` (String) and `/cc-taha-secrets/...` (SecureString)
+- [ ] **A12** Browser: the shop at the ALB address (the address bar shows `elb.amazonaws.com`)
+- [ ] **A13** Terminal: `scripts/loadtest.sh` during a demo, with the colour switch and the Ctrl+C summary
 
-## Phase 4 (GitHub + OIDC)
-- [ ] GitHub Actions: the successful `whoami` run, showing `assumed-role/cc-taha-github-deploy/...`
-- [ ] (Optional, good for the viva) the first failed run with "Not authorized to perform sts:AssumeRoleWithWebIdentity" - shows the trust policy really restricts who can log in
-- [ ] IAM > Roles > cc-taha-github-deploy > Trust relationships (the `sub` condition, main branch only)
-- [ ] GitHub repo > Settings > Secrets and variables > Actions (names only, values hidden)
-- [ ] GitHub repo > Settings > Branches: the protection rule for main with the 5 required checks
-
-## Phase 5 (PR pipeline)
-- [x] PR #2: checks box with `checkov` failing and "Merging is blocked" (taken before closing)
-- [x] PR #2: failed checkov log showing CKV_AWS_24 on security.tf
-- [ ] PR #1: all 5 checks green + "Merged" (https://github.com/TahaShafique11/cloud-bluegreen/pull/1)
-- [ ] Actions tab: the `pr` workflow runs (one green, one red)
-
-## Phase 6 (deploy pipeline)
-- [ ] Actions: successful `deploy` run 49116301596 with all 4 jobs green (changes + 3 deploys)
-- [ ] `deploy (orders)` log: the canary lines (Traffic now 10% / 50% / 100%, Probes 0 non-2xx, CloudWatch 0, "green is now LIVE (version c2eaaf1)")
-- [ ] `deploy (orders)` log: Trivy step passed (no fixable CRITICAL/HIGH)
-- [ ] EC2 -> Load Balancers -> cc-taha-alb -> listener rules: the orders rule now green 100 / blue 0
-- [ ] ECS -> cc-taha-orders-green -> deployments: revision 3 COMPLETED; blue still on revision 1 (standby)
-- [ ] Browser: the shop page subtitle "Deployed by the GitHub Actions pipeline (version c2eaaf1)"
-- [ ] Optional: the failed first run 49114244764 (shows that a failed check stops the deploy before traffic moves)
-
-## Phase 7 (demo rehearsal)
-- [ ] Actions: demo 2 run 49119342108 (red), `deploy (orders)` log showing `Traffic now: blue 10%`, `Probes ... 4 non-2xx`, `ROLLBACK`
-- [ ] Actions: demo 3 run 49119941464 (green), log showing 10% -> 50% -> 100% and `blue is now LIVE (version 6e2de0d)`
-- [ ] Terminal: `loadtest.sh` output during a demo (red `!! 500` lines, then the color/version switch) and the Ctrl+C summary. Capture it live during the real demo.
-- [ ] Actions tab overview: the list of runs (green PR runs, red demo 2, green demo 3)
+## Optional
+- [ ] GitHub → Settings → Branches: protection rule on `main` with the 7 required checks
+- [ ] GitHub → Actions → `whoami` run showing `assumed-role/cc-taha-github-deploy/...`
